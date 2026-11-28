@@ -96,23 +96,23 @@ namespace ImagineQuest.Student
 
                     try
                     {
-                        var dependencies = await FirebaseApp.CheckAndFixDependenciesAsync();
+                        var localDependencies = await FirebaseApp.CheckAndFixDependenciesAsync();
                         if (!IsCurrent(version)) return;
-                        if (dependencies == DependencyStatus.Available)
+                        if (localDependencies == DependencyStatus.Available)
                         {
                             if (auth == null) auth = FirebaseAuth.DefaultInstance;
                             auth.StateChanged -= OnAuthChanged;
                             auth.StateChanged += OnAuthChanged;
-                            var user = auth.CurrentUser;
-                            if (user != null)
+                            var localUser = auth.CurrentUser;
+                            if (localUser != null)
                             {
-                                string uid = user.UserId;
-                                var profile = await FirebaseFirestore.DefaultInstance.Collection("users")
-                                    .Document(uid).GetSnapshotAsync(Source.Default);
-                                if (!IsCurrent(version) || auth.CurrentUser?.UserId != uid) return;
-                                if (profile.Exists)
+                                string localUid = localUser.UserId;
+                                var localProfileSnapshot = await FirebaseFirestore.DefaultInstance.Collection("users")
+                                    .Document(localUid).GetSnapshotAsync(Source.Default);
+                                if (!IsCurrent(version) || auth.CurrentUser?.UserId != localUid) return;
+                                if (localProfileSnapshot.Exists)
                                 {
-                                    Render(StudentDashboardSnapshot.FromDocuments(profile.ToDictionary(), null, null));
+                                    Render(StudentDashboardSnapshot.FromDocuments(localProfileSnapshot.ToDictionary(), null, null));
                                     return;
                                 }
                             }
