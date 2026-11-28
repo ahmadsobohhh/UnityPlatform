@@ -40,6 +40,7 @@ namespace ImagineQuest.Student
         {
             liveStatus = StudentStatusService.GetOrCreate();
             liveStatus.Changed += RenderLiveStatus;
+            ImagineQuest.Gameplay.StudentAvatarIdentity.Changed += OnAvatarIdentityChanged;
             Refresh();
         }
 
@@ -50,6 +51,12 @@ namespace ImagineQuest.Student
             if (powersOverlay != null) powersOverlay.gameObject.SetActive(false);
             if (auth != null) auth.StateChanged -= OnAuthChanged;
             if (liveStatus != null) liveStatus.Changed -= RenderLiveStatus;
+            ImagineQuest.Gameplay.StudentAvatarIdentity.Changed -= OnAvatarIdentityChanged;
+        }
+
+        private void OnAvatarIdentityChanged()
+        {
+            if (isActiveAndEnabled && !loading) Refresh();
         }
 
         private void OnDestroy()
@@ -74,14 +81,50 @@ namespace ImagineQuest.Student
             refreshButton.interactable = false;
             try
             {
-                // Local-save mode has no Firebase profile to fetch. Render a minimal
-                // profile shell, then let StudentStatusService supply the real balances.
+                // Local-save mode owns balances locally, but a signed-in student's
+                // appearance still lives in their Firebase profile. Load that profile
+                // independently so the dashboard portrait matches the character creator.
                 if (liveStatus != null && liveStatus.IsLocal)
                 {
                     var localProfile = new System.Collections.Generic.Dictionary<string, object>
                     {
                         { "username", "Student" }
                     };
+                    string cachedAvatarId = ImagineQuest.Gameplay.StudentAvatarIdentity.AvatarId;
+                    if (!string.IsNullOrWhiteSpace(cachedAvatarId))
+                        localProfile["avatarId"] = cachedAvatarId;
+
+                    try
+                    {
+                        var dependencies = await FirebaseApp.CheckAndFixDependenciesAsync();
+                        if (!IsCurrent(version)) return;
+                        if (dependencies == DependencyStatus.Available)
+                        {
+                            if (auth == null) auth = FirebaseAuth.DefaultInstance;
+                            auth.StateChanged -= OnAuthChanged;
+                            auth.StateChanged += OnAuthChanged;
+                            var user = auth.CurrentUser;
+                            if (user != null)
+                            {
+                                string uid = user.UserId;
+                                var profile = await FirebaseFirestore.DefaultInstance.Collection("users")
+                                    .Document(uid).GetSnapshotAsync(Source.Default);
+                                if (!IsCurrent(version) || auth.CurrentUser?.UserId != uid) return;
+                                if (profile.Exists)
+                                {
+                                    Render(StudentDashboardSnapshot.FromDocuments(profile.ToDictionary(), null, null));
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        // Keep local balances available if the profile service is offline;
+                        // use the account-scoped cached appearance as a fallback.
+                        Debug.LogWarning("[StudentDashboard] Could not refresh local-mode profile: " + exception.Message);
+                    }
+
                     Render(StudentDashboardSnapshot.FromDocuments(localProfile, null, null));
                     return;
                 }
