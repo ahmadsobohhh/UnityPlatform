@@ -28,6 +28,9 @@ namespace ImagineQuest.Student
         private Button refreshButton;
         private int requestVersion;
         private bool loading;
+        private bool authListenerAttached;
+        private bool hasObservedAuthUser;
+        private string observedAuthUserId;
         private StudentStatusService liveStatus;
         private bool profileLoaded;
 
@@ -49,7 +52,9 @@ namespace ImagineQuest.Student
             requestVersion++;
             loading = false;
             if (powersOverlay != null) powersOverlay.gameObject.SetActive(false);
-            if (auth != null) auth.StateChanged -= OnAuthChanged;
+            if (auth != null && authListenerAttached) auth.StateChanged -= OnAuthChanged;
+            authListenerAttached = false;
+            hasObservedAuthUser = false;
             if (liveStatus != null) liveStatus.Changed -= RenderLiveStatus;
             ImagineQuest.Gameplay.StudentAvatarIdentity.Changed -= OnAvatarIdentityChanged;
         }
@@ -67,17 +72,41 @@ namespace ImagineQuest.Student
 
         private void OnApplicationFocus(bool focused)
         {
-            if (focused && isActiveAndEnabled && !loading) Refresh();
+            // Live balances are already observed by StudentStatusService. Only retry
+            // automatically on focus if the initial dashboard profile never loaded.
+            if (focused && isActiveAndEnabled && !loading && !profileLoaded) Refresh();
         }
 
-        private void OnAuthChanged(object sender, EventArgs args) { Refresh(); }
+        private void OnAuthChanged(object sender, EventArgs args)
+        {
+            string currentUserId = auth?.CurrentUser?.UserId;
+            if (hasObservedAuthUser && currentUserId == observedAuthUserId) return;
+            observedAuthUserId = currentUserId;
+            hasObservedAuthUser = true;
+            if (isActiveAndEnabled) Refresh();
+        }
+
+        private void SubscribeToAuthChanges()
+        {
+            if (auth == null) auth = FirebaseAuth.DefaultInstance;
+            if (authListenerAttached) return;
+            // Record the current identity before subscribing because Firebase may
+            // immediately raise StateChanged when a listener is attached.
+            observedAuthUserId = auth.CurrentUser?.UserId;
+            hasObservedAuthUser = true;
+            auth.StateChanged += OnAuthChanged;
+            authListenerAttached = true;
+        }
 
         public async void Refresh()
         {
             if (!isActiveAndEnabled || panel == null) return;
             int version = ++requestVersion;
             loading = true;
-            ShowUnavailable("Loading your dashboard...");
+            if (profileLoaded)
+                statusText.text = "Refreshing your dashboard...";
+            else
+                ShowUnavailable("Loading your dashboard...");
             refreshButton.interactable = false;
             try
             {
@@ -100,9 +129,7 @@ namespace ImagineQuest.Student
                         if (!IsCurrent(version)) return;
                         if (localDependencies == DependencyStatus.Available)
                         {
-                            if (auth == null) auth = FirebaseAuth.DefaultInstance;
-                            auth.StateChanged -= OnAuthChanged;
-                            auth.StateChanged += OnAuthChanged;
+                            SubscribeToAuthChanges();
                             var localUser = auth.CurrentUser;
                             if (localUser != null)
                             {
@@ -134,9 +161,7 @@ namespace ImagineQuest.Student
                 if (dependencies != DependencyStatus.Available)
                     throw new InvalidOperationException("Firebase dependencies unavailable.");
 
-                if (auth == null) auth = FirebaseAuth.DefaultInstance;
-                auth.StateChanged -= OnAuthChanged;
-                auth.StateChanged += OnAuthChanged;
+                SubscribeToAuthChanges();
                 var user = auth.CurrentUser;
                 if (user == null)
                 {
