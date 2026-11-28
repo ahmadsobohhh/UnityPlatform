@@ -18,7 +18,6 @@ namespace ImagineQuest.Student
         [SerializeField] private string[] avatarIds;
         [SerializeField] private TMP_FontAsset font;
 
-        private IStudentDashboardRepository repository;
         private FirebaseAuth auth;
         private RectTransform panel;
         private RectTransform powersOverlay;
@@ -83,8 +82,6 @@ namespace ImagineQuest.Student
                 if (auth == null) auth = FirebaseAuth.DefaultInstance;
                 auth.StateChanged -= OnAuthChanged;
                 auth.StateChanged += OnAuthChanged;
-                if (repository == null) repository = new StudentDashboardRepository(FirebaseFirestore.DefaultInstance);
-
                 var user = auth.CurrentUser;
                 if (user == null)
                 {
@@ -93,16 +90,14 @@ namespace ImagineQuest.Student
                 }
 
                 string uid = user.UserId;
-                if (!StudentCloudConfig.Enabled)
-                {
-                    var profile = await FirebaseFirestore.DefaultInstance.Collection("users").Document(uid).GetSnapshotAsync(Source.Server);
-                    if (!IsCurrent(version) || auth.CurrentUser?.UserId != uid) return;
-                    Render(StudentDashboardSnapshot.FromDocuments(profile.Exists ? profile.ToDictionary() : null, null, null));
-                    return;
-                }
-                var snapshot = await repository.LoadAsync(uid);
+                // StudentStatusService owns the wallet and teacher-controlled standing. It
+                // initializes missing student records and keeps them live; do not race it
+                // with a second set of server-only wallet/standing reads from the dashboard.
+                var profile = await FirebaseFirestore.DefaultInstance.Collection("users")
+                    .Document(uid).GetSnapshotAsync(Source.Default);
                 if (!IsCurrent(version) || auth.CurrentUser?.UserId != uid) return;
-                Render(snapshot);
+                Render(StudentDashboardSnapshot.FromDocuments(
+                    profile.Exists ? profile.ToDictionary() : null, null, null));
             }
             catch (Exception exception)
             {
@@ -160,7 +155,7 @@ namespace ImagineQuest.Student
             if (auth?.CurrentUser?.UserId != liveStatus.UserId) return;
             if (!liveStatus.Ready)
             {
-                levelText.text = heartsText.text = "—";
+                levelText.text = crystalsText.text = goldText.text = heartsText.text = "—";
                 statusText.text = liveStatus.Connection;
                 return;
             }
