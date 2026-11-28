@@ -74,6 +74,18 @@ namespace ImagineQuest.Student
             refreshButton.interactable = false;
             try
             {
+                // Local-save mode has no Firebase profile to fetch. Render a minimal
+                // profile shell, then let StudentStatusService supply the real balances.
+                if (liveStatus != null && liveStatus.IsLocal)
+                {
+                    var localProfile = new System.Collections.Generic.Dictionary<string, object>
+                    {
+                        { "username", "Student" }
+                    };
+                    Render(StudentDashboardSnapshot.FromDocuments(localProfile, null, null));
+                    return;
+                }
+
                 var dependencies = await FirebaseApp.CheckAndFixDependenciesAsync();
                 if (!IsCurrent(version)) return;
                 if (dependencies != DependencyStatus.Available)
@@ -152,7 +164,7 @@ namespace ImagineQuest.Student
         private void RenderLiveStatus()
         {
             if (!profileLoaded || liveStatus == null) return;
-            if (auth?.CurrentUser?.UserId != liveStatus.UserId) return;
+            if (!liveStatus.IsLocal && auth?.CurrentUser?.UserId != liveStatus.UserId) return;
             if (!liveStatus.Ready)
             {
                 levelText.text = crystalsText.text = goldText.text = heartsText.text = "—";
