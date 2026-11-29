@@ -20,6 +20,9 @@ namespace ImagineQuest.Gameplay
         private bool cryptRelicClaimed;
         private float cryptFeedbackUntil;
         private string cryptFeedback;
+        private const string SealRiddle = "First, I hold a ship in place.\n" +
+            "Next, I shine with a nighttime face.\n" +
+            "Last, I flicker with warmth and light.";
         private static readonly int[] SealOrder = { 1, 2, 0 };
         private static readonly string[] SealNames = { "Flame", "Anchor", "Moon" };
 
