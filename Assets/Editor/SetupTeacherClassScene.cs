@@ -8,7 +8,7 @@ using TMPro;
 public static class SetupTeacherClassScene
 {
     const string SCENE_PATH = "Assets/Scenes/TeacherPages/TeacherClass.unity";
-    const string BG_PATH    = "Assets/Images/Student/StudentHubBG.png";
+    const string BG_PATH    = "Assets/Resources/TeacherDashboardMap.jpeg";
 
     static TMP_FontAsset menuFont;
 
@@ -94,6 +94,7 @@ public static class SetupTeacherClassScene
         rect.offsetMax = new Vector2(50, 50);
 
         var img = go.AddComponent<Image>();
+        go.AddComponent<TeacherDashboardBackgroundFit>();
         img.raycastTarget = false;
         var sprite = LoadBgSprite();
         if (sprite != null)
