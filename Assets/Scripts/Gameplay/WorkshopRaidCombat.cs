@@ -177,7 +177,7 @@ namespace ImagineQuest.Gameplay
             {
                 Wave++;
                 effects.Play(RaidCue.Wave);
-                int count = Wave == 1 ? 3 : 5;
+                int count = Wave == 1 ? 3 : 4;
                 for (int i = 0; i < count; i++)
                     Spawn(new Vector3((i - (count - 1) * .5f) * 2.1f, .026f,
                         (Wave == 1 ? -22f : -47f) - i % 2 * 2.2f), i);
