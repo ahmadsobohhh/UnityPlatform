@@ -48,6 +48,25 @@ namespace ImagineQuest.Gameplay
             SceneTransition.LoadScene("BlacksmithRoom");
         }
 
+#if UNITY_EDITOR
+        public void PreviewCryptInEditor()
+        {
+            if (!raidPractice) return;
+            StopAllCoroutines();
+            var arrival = transform.Find("CINDER QUAY arrival");
+            if (arrival != null) Destroy(arrival.gameObject);
+            arrivingAtForge = false;
+            view.localPosition = new Vector3(0f, 1.65f, 0f);
+            bladeForged = true;
+            raidDoor.SetActive(false);
+            raidHammer.gameObject.SetActive(false);
+            raidCombat.Equip(bladeTrial.Damage);
+            ShowModal(null);
+            PlaceRaidPlayer(YardStart, 180f);
+            StartRaid();
+        }
+#endif
+
         private void BuildRaidInterface()
         {
             if (EventSystem.current == null)
@@ -287,8 +306,10 @@ namespace ImagineQuest.Gameplay
 
             MoveWorkshopPlayer(key);
             AnimateRaidHammer(Time.deltaTime);
+            if (modal != null) return;
             if (player.transform.position.y < -3) PlaceRaidPlayer(inRaid ? YardStart : raidIndoorSpawn, inRaid ? 180 : 0);
             if (!inRaid && bladeForged && player.transform.position.z < -7) StartRaid();
+            if (modal != null) return;
             if (inRaid)
             {
                 if (!combatGuideShown && cryptFirstOpen && player.transform.position.z < -17f)
@@ -429,6 +450,7 @@ namespace ImagineQuest.Gameplay
             prompt.text = "";
             ShowModal(sealIntroduction);
             UpdateRaidHud();
+            ShowModal(sealIntroduction);
         }
 
         private void StepClosingShutter(float dt)
@@ -456,7 +478,6 @@ namespace ImagineQuest.Gameplay
         {
             PlaceRaidPlayer(YardStart, 180);
             StartRaid();
-            ShowModal(null);
         }
 
         private void PlaceRaidPlayer(Vector3 position, float yaw)
