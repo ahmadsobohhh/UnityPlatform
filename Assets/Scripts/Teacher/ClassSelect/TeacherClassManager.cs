@@ -409,6 +409,11 @@ public class TeacherClassManager : MonoBehaviour
         if (rect == null)
             return;
 
+        // Navigation belongs to the screen, not the oversized/parallax background.
+        var canvas = FindSceneCanvas();
+        if (canvas != null)
+            rect.SetParent(canvas.transform, false);
+        rect.localScale = Vector3.one;
         rect.anchorMin = anchorMin;
         rect.anchorMax = anchorMax;
         rect.pivot = anchorMin.x < 0.5f ? Vector2.zero : new Vector2(1f, 0f);

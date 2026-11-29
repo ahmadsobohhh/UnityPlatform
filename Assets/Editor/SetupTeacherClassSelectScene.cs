@@ -8,7 +8,7 @@ using TMPro;
 public static class SetupTeacherClassSelectScene
 {
     const string SCENE_PATH = "Assets/Scenes/TeacherPages/TeacherClassSelect.unity";
-    const string BG_PATH    = "Assets/Images/Student/StudentHubBG.png";
+    const string BG_PATH = "Assets/Resources/TeacherDashboardMap.jpeg";
 
     static TMP_FontAsset menuFont;
 
@@ -95,6 +95,7 @@ public static class SetupTeacherClassSelectScene
         rect.offsetMax = new Vector2(50, 50);
 
         var img = go.AddComponent<Image>();
+        go.AddComponent<TeacherDashboardBackgroundFit>();
         img.raycastTarget = false;
         var sprite = LoadBgSprite();
         if (sprite != null)
@@ -1067,11 +1068,9 @@ public static class SetupTeacherClassSelectScene
 
     static void LoadFont()
     {
-        string[] guids = AssetDatabase.FindAssets("Treamd SDF t:TMP_FontAsset", new[] { "Assets/Text" });
-        if (guids.Length == 0) guids = AssetDatabase.FindAssets("BlackPearl SDF t:TMP_FontAsset", new[] { "Assets/Text" });
-        if (guids.Length == 0) guids = AssetDatabase.FindAssets("t:TMP_FontAsset");
-        if (guids.Length > 0)
-            menuFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AssetDatabase.GUIDToAssetPath(guids[0]));
+        // Use the Sign In heading's Almendra family; preserve each label's size and bold style.
+        menuFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+            "Assets/Text/WelcomePage/Almendra-Regular SDF.asset");
     }
 
     static void ApplyFont(TMP_Text tmp)

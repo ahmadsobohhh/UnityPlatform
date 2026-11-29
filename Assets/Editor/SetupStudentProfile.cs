@@ -245,11 +245,9 @@ public static class SetupStudentProfile
 
     static void LoadFont()
     {
-        string[] guids = AssetDatabase.FindAssets("Treamd SDF t:TMP_FontAsset", new[] { "Assets/Text" });
-        if (guids.Length == 0) guids = AssetDatabase.FindAssets("BlackPearl SDF t:TMP_FontAsset", new[] { "Assets/Text" });
-        if (guids.Length == 0) guids = AssetDatabase.FindAssets("t:TMP_FontAsset");
-        if (guids.Length > 0)
-            menuFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AssetDatabase.GUIDToAssetPath(guids[0]));
+        // Use the Sign In heading's Almendra family; preserve each label's size and bold style.
+        menuFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+            "Assets/Text/WelcomePage/Almendra-Regular SDF.asset");
     }
 
     static GameObject MakeText(Transform parent, string name, string text, float size, Vector2 pos, Vector2 sizeDelta, Color? color = null)

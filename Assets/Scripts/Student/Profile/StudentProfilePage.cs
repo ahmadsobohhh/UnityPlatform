@@ -36,8 +36,11 @@ public class StudentProfilePage : MonoBehaviour
     {
         var editorCanvas=GetComponentInParent<Canvas>();
         if(editorCanvas!=null)
-            ImagineQuest.Student.StatusUi.Button("Edit 3D appearance",editorCanvas.transform,"EDIT APPEARANCE",.36f,.025f,.64f,.085f,
+        {
+            var appearanceButton = ImagineQuest.Student.StatusUi.Button("Edit 3D appearance",editorCanvas.transform,"EDIT APPEARANCE",.36f,.025f,.64f,.085f,
                 ()=>ImagineQuest.Characters.AppearanceEditorRoute.Open("StudentProfile"));
+            if (usernameText != null) appearanceButton.GetComponentInChildren<TMP_Text>().font = usernameText.font;
+        }
         if (AudioManager.Instance != null)
             AudioManager.Instance.EnsureMusicPlaying();
 
