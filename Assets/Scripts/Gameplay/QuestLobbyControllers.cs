@@ -142,6 +142,7 @@ namespace ImagineQuest.Gameplay
 
         private TMP_Text statusLabel;
         private Button toggleButton;
+        private Button editQuestionsButton;
         private TMP_Text toggleLabel;
         private GameObject runtimeCard;
         private bool unlocked;
@@ -187,15 +188,22 @@ namespace ImagineQuest.Gameplay
             title.color = QuestLobbyUi.Cream;
 
             statusLabel = QuestLobbyUi.CreateText("Status", runtimeCard.transform,
-                new Vector2(0.08f, 0.29f), new Vector2(0.92f, 0.58f), 18f);
+                new Vector2(0.08f, 0.40f), new Vector2(0.92f, 0.59f), 18f);
             statusLabel.alignment = TextAlignmentOptions.TopLeft;
             statusLabel.textWrappingMode = TextWrappingModes.Normal;
             statusLabel.color = new Color(0.90f, 0.84f, 0.72f, 0.94f);
 
             toggleButton = QuestLobbyUi.CreateButton("TogglePirateQuestButton", runtimeCard.transform,
-                "LOADING QUEST", new Vector2(0.08f, 0.07f), new Vector2(0.92f, 0.23f));
+                "LOADING QUEST", new Vector2(0.08f, 0.23f), new Vector2(0.92f, 0.37f));
             toggleLabel = toggleButton.GetComponentInChildren<TMP_Text>();
             toggleButton.onClick.AddListener(() => StartCoroutine(ToggleRoutine()));
+            editQuestionsButton = QuestLobbyUi.CreateButton("Edit Cinder Quay Questions", runtimeCard.transform,
+                "EDIT QUESTIONS", new Vector2(.08f, .06f), new Vector2(.92f, .20f));
+            editQuestionsButton.interactable = false;
+            editQuestionsButton.onClick.AddListener(() => {
+                var editor = GetComponent<CinderQuayQuestionEditor>() ?? gameObject.AddComponent<CinderQuayQuestionEditor>();
+                editor.Open(classId);
+            });
         }
 
         private IEnumerator RefreshRoutine()
@@ -243,6 +251,7 @@ namespace ImagineQuest.Gameplay
                 yield break;
 
             toggleButton.interactable = false;
+            editQuestionsButton.interactable = false;
             var user = FirebaseAuth.DefaultInstance.CurrentUser;
             if (user == null || user.UserId != requestUserId)
             {
@@ -315,6 +324,7 @@ namespace ImagineQuest.Gameplay
 
         private void Render()
         {
+            editQuestionsButton.interactable = unlocked;
             if (statusLabel != null)
             {
                 statusLabel.text = unlocked
@@ -333,6 +343,7 @@ namespace ImagineQuest.Gameplay
 
         private void SetUnavailable(string message)
         {
+            if (editQuestionsButton != null) editQuestionsButton.interactable = false;
             if (statusLabel != null)
                 statusLabel.text = message;
             if (toggleLabel != null)

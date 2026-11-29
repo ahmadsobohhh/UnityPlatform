@@ -1458,6 +1458,13 @@ namespace ImagineQuest.Gameplay
                     OpenArenaPanel("CINDER QUAY", "Your teacher hasn't selected Cinder Quay for this class yet.");
                     return;
                 }
+                var session = QuestSession.Instance;
+                if (session == null || session.ClassId != classId)
+                {
+                    OpenArenaPanel("CINDER QUAY", "Reopen your class before starting Cinder Quay.");
+                    return;
+                }
+                session.SetCinderQuayQuestions(CinderQuayQuestions.FromDocument(assignment.ToDictionary()));
                 BlacksmithRoomBootstrap.LaunchRaidPractice();
             }
             catch (Exception ex)

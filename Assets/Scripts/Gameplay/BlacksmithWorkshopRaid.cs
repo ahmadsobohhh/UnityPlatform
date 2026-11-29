@@ -111,7 +111,7 @@ namespace ImagineQuest.Gameplay
                 "and explore the hall for treasure.", "I’m ready!");
             vaultIntroduction = BuildBramGuide("You’ve rattled the skeleton crew!",
                 "Great sword work, adventurer! Another sealed door awaits. " +
-                "Read the question, work out the answer, and choose the matching number to open the vault.",
+                "Read the question, work out the answer, and choose the correct answer to open the vault.",
                 "Let’s crack it!");
             secondCombatIntroduction = BuildBramGuide("The next crew is waiting!",
                 "You cracked the vault puzzle! More rattling rivals are ahead. Keep moving, " +
@@ -128,12 +128,15 @@ namespace ImagineQuest.Gameplay
 
             raidQuestion = RaidCard("Smith's notes", new Vector2(650, 408), out var card);
             raidQuestionText = Label(card, "", 32, 30, 586, 77, 27, Cream);
+            FitQuestionText(raidQuestionText, 18f);
             for (int i = 0; i < 3; i++)
             {
                 int choice = i;
                 answerButtons.Add(RaidButton(card, "", 32, 115 + i * 56, 586, () => SubmitBladeAnswer(choice)));
+                FitQuestionText(answerButtons[i].GetComponentInChildren<TMP_Text>(), 16f);
             }
             raidHint = Label(card, "", 32, 290, 586, 47, 19, Gold);
+            FitQuestionText(raidHint, 14f);
             RaidButton(card, "Close", 32, 348, 175, () => ShowModal(null));
 
             pausePanel = RaidCard("Paused", new Vector2(450, 240), out var pause);
@@ -376,12 +379,12 @@ namespace ImagineQuest.Gameplay
             else if (station >= 0 && !bladeTrial.Answered(station))
             {
                 raidStation = station;
-                raidQuestionText.text = WorkshopBladeTrial.Questions[station];
+                raidQuestionText.text = bladeTrial.Question(station).Prompt;
                 raidHint.text = "";
                 for (int i = 0; i < 3; i++)
                 {
                     answerButtons[i].interactable = true;
-                    answerButtons[i].GetComponentInChildren<TMP_Text>().text = (i + 1) + "   " + WorkshopBladeTrial.Options[station][i];
+                    answerButtons[i].GetComponentInChildren<TMP_Text>().text = (i + 1) + "   " + bladeTrial.Question(station).Options[i];
                 }
                 ShowModal(raidQuestion);
             }
@@ -433,7 +436,7 @@ namespace ImagineQuest.Gameplay
         {
             if (modal != raidQuestion || !bladeTrial.TryAnswer(raidStation, choice, out bool correct)) return;
             foreach (var button in answerButtons) button.interactable = false;
-            raidHint.text = (correct ? "Correct. " : "Not quite. ") + WorkshopBladeTrial.Explanations[raidStation];
+            raidHint.text = (correct ? "Correct. " : "Not quite. ") + bladeTrial.Question(raidStation).Explanation;
             stationLabels[raidStation].text = StationNames[raidStation] + "  ✓";
             stationLabels[raidStation].color = Cream;
             stationRunes[raidStation].sharedMaterial = correct ? runeComplete : runeIdle;
@@ -546,7 +549,14 @@ namespace ImagineQuest.Gameplay
         public static readonly string[] Explanations = {
             "Half of 36 is 18 cm.", "3 × 250 g = 750 g.", "Oil draws heat out of the steel."
         };
-        private static readonly int[] Keys = { 1, 2, 0 };
+        internal static readonly int[] Keys = { 1, 2, 0 };
+        private CinderQuayQuestions questions;
+        public CinderQuayQuestion Question(int station) => (questions ?? (questions = CinderQuayQuestions.Defaults())).Items[station];
+        public void Configure(CinderQuayQuestions content)
+        {
+            content.Validate();
+            questions = content;
+        }
         private int answered;
         public int Total { get; private set; }
         public int Correct { get; private set; }
@@ -560,7 +570,7 @@ namespace ImagineQuest.Gameplay
             if (station < 0 || station >= 3 || choice < 0 || choice >= 3 || Answered(station)) return false;
             answered |= 1 << station;
             Total++;
-            correct = Keys[station] == choice;
+            correct = Question(station).CorrectOption == choice;
             if (correct) Correct++;
             return true;
         }

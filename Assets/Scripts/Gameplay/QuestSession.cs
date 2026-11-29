@@ -17,6 +17,13 @@ namespace ImagineQuest.Gameplay
         public string AssignmentId { get; private set; }
         public string QuestTitle { get; private set; }
         public string IntroVideoUrl { get; private set; }
+        public CinderQuayQuestions CinderQuayQuestions { get; private set; }
+
+        public void SetCinderQuayQuestions(CinderQuayQuestions questions)
+        {
+            questions.Validate();
+            CinderQuayQuestions = questions;
+        }
 
         private void Awake()
         {
@@ -55,6 +62,7 @@ namespace ImagineQuest.Gameplay
                 sessionObject.AddComponent<QuestSession>();
             }
 
+            Instance.CinderQuayQuestions = null;
             Instance.QuestId = string.IsNullOrWhiteSpace(questId) ? "celestial-clock" : questId;
             Instance.ClassId = classId ?? string.Empty;
             // Older assignment documents used the quest id as the document id. Keep that
@@ -70,6 +78,7 @@ namespace ImagineQuest.Gameplay
 
         public void Clear()
         {
+            CinderQuayQuestions = null;
             QuestId = string.Empty;
             ClassId = string.Empty;
             AssignmentId = string.Empty;
