@@ -298,7 +298,8 @@ namespace ImagineQuest.Student
             BuildPowers();
             var recap = StudentStatusView.Attach(transform, false);
             nameText.rectTransform.anchorMax = new Vector2(.56f, nameText.rectTransform.anchorMax.y);
-            StatusUi.Button("Personal recap button", panel, "Recap", .56f, .62f, .685f, .90f, recap.OpenRecap);
+            var recapButton = StatusUi.Button("Personal recap button", panel, "Recap", .56f, .62f, .685f, .90f, recap.OpenRecap);
+            if (font != null) recapButton.GetComponentInChildren<TMP_Text>().font = font;
             var powersRect = powersButton.GetComponent<RectTransform>();
             powersRect.anchorMin = new Vector2(.70f, .62f); powersRect.anchorMax = new Vector2(.825f, .90f);
 

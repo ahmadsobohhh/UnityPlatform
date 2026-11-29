@@ -6,7 +6,7 @@ using TMPro;
 
 public static class SetupTeacherSelectClass
 {
-    const string BG_PATH = "Assets/Images/Teacher/ClassSelect/TeacherClassSelectBG.png";
+    const string BG_PATH = "Assets/Resources/TeacherDashboardMap.jpeg";
 
     static TMP_FontAsset menuFont;
 
@@ -141,6 +141,7 @@ public static class SetupTeacherSelectClass
 
         if (sprite != null)
         {
+            if (bg.GetComponent<TeacherDashboardBackgroundFit>() == null) bg.gameObject.AddComponent<TeacherDashboardBackgroundFit>();
             bgImg.sprite = sprite;
             bgImg.type = Image.Type.Simple;
             bgImg.preserveAspect = false;

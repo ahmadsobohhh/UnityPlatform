@@ -21,7 +21,7 @@ public static class SetupFonts
         string fontDir = "Assets/Text/WelcomePage";
 
         TMP_FontAsset titleFont = FindOrCreateSDF(fontDir, "BlackPearl");
-        TMP_FontAsset menuFont = FindOrCreateSDF(fontDir, "Treamd");
+        TMP_FontAsset menuFont = FindOrCreateSDF(fontDir, "Almendra-Regular");
         if (menuFont == null) menuFont = FindOrCreateSDF(fontDir, "BlackPearl");
 
         if (titleFont != null)
