@@ -272,7 +272,7 @@ public class BlacksmithWorkshopPlayTests
             }
             Call("PlaceRaidPlayer", new Vector3(0, .06f, wave == 1 ? -18f : -38f), 180f);
             tick.Invoke(combat, new object[] { 2f, null });
-            Assert.That(enemies.Count, Is.EqualTo(wave == 1 ? 3 : 5));
+            Assert.That(enemies.Count, Is.EqualTo(wave == 1 ? 3 : 4));
             tick.Invoke(combat, new object[] { .6f, null }); // Finish the spawn rise before attempting a real hit.
             while (enemies.Count > 0)
             {

@@ -39,7 +39,7 @@ namespace ImagineQuest.Student
     public sealed class StudentActivity
     {
         public string Title, Detail;
-        public long Xp, Hearts;
+        public long Xp, Hearts, Crystals;
         public DateTime? Time;
     }
 
@@ -61,6 +61,8 @@ namespace ImagineQuest.Student
         public string HistoryStatus { get; private set; } = "Loading recent activity...";
         public long SessionXp { get; private set; }
         public readonly List<StudentActivity> Activity = new List<StudentActivity>();
+        private readonly List<LocalPowerUse> powerUses = new List<LocalPowerUse>();
+        public IReadOnlyList<LocalPowerUse> PowerUses => powerUses;
         private FirebaseAuth auth;
         private ListenerRegistration walletListener, standingListener, historyListener;
         private IDictionary<string, object> wallet, standing;
@@ -103,13 +105,13 @@ namespace ImagineQuest.Student
 
         public async void Reconnect()
         {
-            if (IsLocal) { ReloadLocal(); return; }
+            if (IsLocal) { RefreshLocalAccount(); ReloadLocal(); return; }
             if (auth == null) return;
             string nextUser = auth.CurrentUser?.UserId;
             bool newAccount = nextUser != UserId;
             StopListeners(); int version = ++generation; UserId = nextUser;
             wallet = standing = null;
-            if (newAccount) { Snapshot = null; SessionXp = 0; baseline = false; Activity.Clear(); }
+            if (newAccount) { Snapshot = null; SessionXp = 0; baseline = false; Activity.Clear(); powerUses.Clear(); }
             Connection = UserId == null ? "Sign in to connect your progress." : "Connecting your progress...";
             HistoryStatus = "Loading recent activity..."; Changed?.Invoke();
             if (UserId == null) return;
@@ -142,6 +144,7 @@ namespace ImagineQuest.Student
                                 Detail = data.TryGetValue("detail", out var detail) ? detail as string ?? "" : "",
                                 Xp = data.TryGetValue("deltaXp", out var xp) && xp is long x ? x : 0,
                                 Hearts = data.TryGetValue("deltaHearts", out var hearts) && hearts is long h ? h : 0,
+                                Crystals = data.TryGetValue("deltaCrystals", out var crystals) && crystals is long c ? c : 0,
                                 Time = data.TryGetValue("occurredAt", out var time) && time is Timestamp stamp ? stamp.ToDateTime() : (DateTime?)null,
                             });
                         }
@@ -217,7 +220,7 @@ namespace ImagineQuest.Student
 
         private void UseLocalAccount(string owner, string directory)
         {
-            ++generation; StopListeners(); IsLocal = true; UserId = owner; SessionXp = 0; Snapshot = null; Activity.Clear();
+            ++generation; StopListeners(); IsLocal = true; UserId = owner; SessionXp = 0; Snapshot = null; Activity.Clear(); powerUses.Clear();
             localDirectory = directory; localStore = new LocalStudentStatusStore(directory); ReloadLocal();
         }
         private void RefreshLocalAccount()
@@ -231,7 +234,7 @@ namespace ImagineQuest.Student
             try { PublishLocal(localStore.Load(UserId)); }
             catch (Exception)
             {
-                Snapshot = null; Activity.Clear(); Connection = "Your local save could not be opened. The original is preserved.";
+                Snapshot = null; Activity.Clear(); powerUses.Clear(); Connection = "Your local save could not be opened. The original is preserved.";
                 HistoryStatus = "Try reloading your saved progress."; Changed?.Invoke();
             }
         }
@@ -239,18 +242,52 @@ namespace ImagineQuest.Student
         {
             if (Snapshot != null && Snapshot.Epoch != saved.epoch) SessionXp = 0;
             Snapshot = new StudentStatusSnapshot(new Dictionary<string, object> {
-                {"xp", saved.xp}, {"level", 1L}, {"epoch", saved.epoch}, {"crystals", saved.crystals}, {"gold", 0L}
+                {"xp", saved.xp}, {"level", 1L}, {"epoch", saved.epoch}, {"crystals", saved.crystals}, {"gold", saved.gold}
             }, new Dictionary<string, object> {{"hearts", (long)saved.hearts}}, false);
+            powerUses.Clear();
+            powerUses.AddRange(saved.powerUses);
             Activity.Clear();
             foreach (var item in saved.activity)
             {
                 if (Activity.Count == 6) break;
-                Activity.Add(new StudentActivity { Title = item.title, Detail = item.detail, Xp = item.xp, Hearts = item.hearts,
+                Activity.Add(new StudentActivity { Title = item.title, Detail = item.detail, Xp = item.xp, Hearts = item.hearts, Crystals = item.crystals,
                     Time = DateTimeOffset.FromUnixTimeSeconds(item.unixSeconds).UtcDateTime });
             }
             localWriteTime = File.GetLastWriteTimeUtc(localStore.FilePath(UserId));
             Connection = "Local progress • saved"; HistoryStatus = Activity.Count == 0 ? "Your next adventure starts your story." : "Your recent local progress";
             Changed?.Invoke();
+        }
+
+        public bool TryUsePower(string owner, string requestId, string powerId, out LocalPowerUse use, out string error)
+        {
+            use = null;
+            error = null;
+            if (!IsLocal || StudentCloudConfig.Enabled)
+            {
+                error = "Power redemption is unavailable in cloud mode.";
+                return false;
+            }
+            RefreshLocalAccount();
+            if (owner != UserId || !Ready)
+            {
+                error = "Your student account changed or its balance is unavailable. Reopen Powers and try again.";
+                return false;
+            }
+            try
+            {
+                var saved = localStore.UsePower(owner, requestId, powerId, DateTime.Now, out use);
+                PublishLocal(saved);
+                return true;
+            }
+            catch (InvalidOperationException ex) { error = ex.Message; }
+            catch (Exception) { error = "The power could not be saved. Try again with this confirmation."; }
+            return false;
+        }
+
+        public LocalPowerUse LastPowerUse(string powerId)
+        {
+            foreach (var use in powerUses) if (use.powerId == powerId) return use;
+            return null;
         }
 
         public void RecordLocalReward(string receipt, string title, string detail, int xp)
@@ -263,6 +300,40 @@ namespace ImagineQuest.Student
                 SessionXp += awarded; PublishLocal(saved);
             }
             catch (Exception) { Connection = "Local progress could not be saved. Your previous save is preserved."; Changed?.Invoke(); }
+        }
+
+        public bool RecordCinderQuayCompletion(string owner, string runId, int xp, int gold)
+        {
+            if (!IsLocal || StudentCloudConfig.Enabled)
+            {
+                Connection = "Cinder Quay rewards require local progress mode.";
+                Changed?.Invoke();
+                return false;
+            }
+            RefreshLocalAccount();
+            if (owner != UserId || string.IsNullOrWhiteSpace(runId))
+            {
+                Connection = "Sign in as the student who started this quest to save its rewards.";
+                Changed?.Invoke();
+                return false;
+            }
+            try
+            {
+                var reward = new LocalStatusReward {
+                    Receipt = "cinder-quay/" + runId, Title = "Tidekeeper recovered",
+                    Detail = "Cinder Quay • " + gold + " gold", Xp = xp, Gold = gold
+                };
+                var saved = localStore.Award(owner, new[] { reward }, out long awarded);
+                SessionXp += awarded;
+                PublishLocal(saved);
+                return true;
+            }
+            catch (Exception)
+            {
+                Connection = "Rewards could not be saved. Select Back to the ship to retry.";
+                Changed?.Invoke();
+                return false;
+            }
         }
 
         public void RecordLocalWorkshop(ImagineQuest.Gameplay.BlacksmithQuestState state)

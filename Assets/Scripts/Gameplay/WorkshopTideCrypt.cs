@@ -7,6 +7,7 @@ namespace ImagineQuest.Gameplay
 {
     public sealed partial class BlacksmithRoomBootstrap
     {
+        private CinderQuayQuestions raidQuestions;
         private GameObject cryptSealGate, cryptVaultGate;
         private Transform cryptRelic;
         private readonly List<CryptLoot> cryptLoot = new List<CryptLoot>();
@@ -51,6 +52,8 @@ namespace ImagineQuest.Gameplay
 
         private void BuildTideCrypt(Material oak)
         {
+            raidQuestions = QuestSession.Instance?.CinderQuayQuestions ?? CinderQuayQuestions.Defaults();
+            bladeTrial.Configure(raidQuestions);
             InitializeCryptPalette();
             var footprint = new HashSet<Vector2Int>();
             AddSpan(0, 0, 0);                 // Entry tunnel
@@ -111,10 +114,11 @@ namespace ImagineQuest.Gameplay
                 AddSwitch(new Vector3(-3.5f + i * 3.5f, 0, -11.6f), i, false);
                 AddSwitch(new Vector3((i - 1) * 1.5f, 0, -27.25f), i, true);
             }
-            WorldLabel("Seal inscription", SealRiddle, new Vector3(0, 3.05f, -12.4f),
-                new Vector2(820, 170), 29, Cream, true);
-            WorldLabel("Vault inscription", "What is 2 × 3?", new Vector3(0f, 2.35f, -27.25f),
-                new Vector2(740, 110), 42, Cream, true);
+            WorldLabel("Seal inscription", "ANCHOR  /  MOON  /  FLAME", new Vector3(0, 2.8f, -12.55f),
+                new Vector2(390, 50), 24, Gold, true);
+            var vaultQuestion = WorldLabel("Vault inscription", raidQuestions.Items[3].Prompt, new Vector3(-3.4f, 2.35f, -28.55f),
+                new Vector2(300, 49), 28, Gold, true);
+            FitQuestionText(vaultQuestion, 12f);
 
             foreach (float z in new[] { -20f, -25f, -39f, -44f, -49f, -54f })
                 foreach (int sign in new[] { -1, 1 })
@@ -285,9 +289,19 @@ namespace ImagineQuest.Gameplay
                 new Vector3(.23f, .021f, .23f), cryptGold);
             seal.SetParent(model, true);
             CryptSolid("Rune switch base", p + Vector3.up * .32f, new Vector3(.37f, .64f, .33f));
-            var label = WorldLabel("Crypt seal", vault ? (value * 2 + 4).ToString() : SealNames[value], p + Vector3.up * 1f,
+            var label = WorldLabel("Crypt seal", vault ? raidQuestions.Items[3].Options[value] : SealNames[value], p + Vector3.up * 1f,
                 new Vector2(vault ? 240 : 200, vault ? 66 : 42), vault ? 32 : 23, Gold, true);
+            if (vault) FitQuestionText(label, 14f);
             cryptSwitches.Add(new CryptSwitch { Model = model, Label = label, Value = value, IsVault = vault });
+        }
+
+        private static void FitQuestionText(TMP_Text text, float minimumSize)
+        {
+            text.richText = false;
+            text.fontSizeMax = text.fontSize;
+            text.fontSizeMin = minimumSize;
+            text.enableAutoSizing = true;
+            text.textWrappingMode = TextWrappingModes.Normal;
         }
 
         private void Torch(Vector3 p, float yaw, Transform parent = null)
@@ -423,7 +437,7 @@ namespace ImagineQuest.Gameplay
                 CryptFeedback("Clear the burial hall first.");
                 return;
             }
-            if (vault ? value != 1 : value != SealOrder[cryptOrder])
+            if (vault ? value != raidQuestions.Items[3].CorrectOption : value != SealOrder[cryptOrder])
             {
                 if (!vault)
                 {
