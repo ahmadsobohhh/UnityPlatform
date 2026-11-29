@@ -245,11 +245,9 @@ public static class SetupStudentProfile
 
     static void LoadFont()
     {
-        string[] guids = AssetDatabase.FindAssets("Treamd SDF t:TMP_FontAsset", new[] { "Assets/Text" });
-        if (guids.Length == 0) guids = AssetDatabase.FindAssets("BlackPearl SDF t:TMP_FontAsset", new[] { "Assets/Text" });
-        if (guids.Length == 0) guids = AssetDatabase.FindAssets("t:TMP_FontAsset");
-        if (guids.Length > 0)
-            menuFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(AssetDatabase.GUIDToAssetPath(guids[0]));
+        // Match the Login scene's Sign In button without changing gameplay fonts.
+        menuFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
+            "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
     }
 
     static GameObject MakeText(Transform parent, string name, string text, float size, Vector2 pos, Vector2 sizeDelta, Color? color = null)
