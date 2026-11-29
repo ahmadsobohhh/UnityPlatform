@@ -103,7 +103,7 @@ namespace ImagineQuest.Student
 
         public async void Reconnect()
         {
-            if (IsLocal) { ReloadLocal(); return; }
+            if (IsLocal) { RefreshLocalAccount(); ReloadLocal(); return; }
             if (auth == null) return;
             string nextUser = auth.CurrentUser?.UserId;
             bool newAccount = nextUser != UserId;
@@ -239,7 +239,7 @@ namespace ImagineQuest.Student
         {
             if (Snapshot != null && Snapshot.Epoch != saved.epoch) SessionXp = 0;
             Snapshot = new StudentStatusSnapshot(new Dictionary<string, object> {
-                {"xp", saved.xp}, {"level", 1L}, {"epoch", saved.epoch}, {"crystals", saved.crystals}, {"gold", 0L}
+                {"xp", saved.xp}, {"level", 1L}, {"epoch", saved.epoch}, {"crystals", saved.crystals}, {"gold", saved.gold}
             }, new Dictionary<string, object> {{"hearts", (long)saved.hearts}}, false);
             Activity.Clear();
             foreach (var item in saved.activity)
@@ -263,6 +263,40 @@ namespace ImagineQuest.Student
                 SessionXp += awarded; PublishLocal(saved);
             }
             catch (Exception) { Connection = "Local progress could not be saved. Your previous save is preserved."; Changed?.Invoke(); }
+        }
+
+        public bool RecordCinderQuayCompletion(string owner, string runId, int xp, int gold)
+        {
+            if (!IsLocal || StudentCloudConfig.Enabled)
+            {
+                Connection = "Cinder Quay rewards require local progress mode.";
+                Changed?.Invoke();
+                return false;
+            }
+            RefreshLocalAccount();
+            if (owner != UserId || string.IsNullOrWhiteSpace(runId))
+            {
+                Connection = "Sign in as the student who started this quest to save its rewards.";
+                Changed?.Invoke();
+                return false;
+            }
+            try
+            {
+                var reward = new LocalStatusReward {
+                    Receipt = "cinder-quay/" + runId, Title = "Tidekeeper recovered",
+                    Detail = "Cinder Quay • " + gold + " gold", Xp = xp, Gold = gold
+                };
+                var saved = localStore.Award(owner, new[] { reward }, out long awarded);
+                SessionXp += awarded;
+                PublishLocal(saved);
+                return true;
+            }
+            catch (Exception)
+            {
+                Connection = "Rewards could not be saved. Select Back to the ship to retry.";
+                Changed?.Invoke();
+                return false;
+            }
         }
 
         public void RecordLocalWorkshop(ImagineQuest.Gameplay.BlacksmithQuestState state)

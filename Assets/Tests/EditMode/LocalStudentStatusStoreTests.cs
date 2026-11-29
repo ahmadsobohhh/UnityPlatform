@@ -90,6 +90,53 @@ public sealed class LocalStudentStatusStoreTests
     }
 
     [Test]
+    public void CinderQuayGoldXpAndCrystalsPersistAndCompletionRetriesAreIdempotent()
+    {
+        var reward = Reward("cinder-quay/run-1", 250);
+        reward.Gold = 197;
+        store.AdjustHearts("a", "teacher", -3, "Classroom standing", out _);
+        var saved = store.Award("a", new[] { reward }, out long awarded);
+        Assert.AreEqual(250, awarded);
+        Assert.AreEqual(250, saved.xp);
+        Assert.AreEqual(50, saved.crystals);
+        Assert.AreEqual(197, saved.gold);
+        Assert.AreEqual(47, saved.hearts);
+        store = new LocalStudentStatusStore(directory);
+        saved = store.Award("a", new[] { reward }, out awarded);
+        Assert.AreEqual(0, awarded);
+        Assert.AreEqual(197, saved.gold);
+        Assert.AreEqual(50, saved.crystals);
+        Assert.AreEqual(0, store.Load("b").gold);
+    }
+
+    [Test]
+    public void CrystalConversionCarriesRemaindersAcrossRewards()
+    {
+        store.Award("a", new[] { Reward("first", 3) }, out _);
+        var saved = store.Award("a", new[] { Reward("second", 3) }, out _);
+        Assert.AreEqual(6, saved.xp);
+        Assert.AreEqual(1, saved.crystals);
+        saved = store.Award("a", new[] { Reward("third", 4) }, out _);
+        Assert.AreEqual(10, saved.xp);
+        Assert.AreEqual(2, saved.crystals);
+    }
+
+    [Test]
+    public void OlderSavesWithoutGoldLoadAndGoldOnlyRewardsPersist()
+    {
+        var saved = store.Load("a");
+        string json = JsonUtility.ToJson(saved).Replace("\"gold\":0,", "");
+        File.WriteAllText(store.FilePath("a"), json);
+        Assert.AreEqual(0, store.Load("a").gold);
+        var reward = Reward("gold-only", 0);
+        reward.Gold = 10;
+        store.Award("a", new[] { reward }, out _);
+        Assert.AreEqual(10, new LocalStudentStatusStore(directory).Load("a").gold);
+        store.AdjustHearts("a", "reset", -50, "A fresh start", out _);
+        Assert.AreEqual(0, store.Load("a").gold);
+    }
+
+    [Test]
     public void CorruptOrWrongOwnerSaveIsPreservedInsteadOfReset()
     {
         store.Load("a"); string path = store.FilePath("a");

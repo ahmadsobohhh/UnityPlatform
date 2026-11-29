@@ -39,6 +39,8 @@ namespace ImagineQuest.Gameplay
         private CanvasGroup raidDepartureFade;
         private RectTransform raidDepartureTitle, raidDepartureRule;
         private TMP_Text raidPauseStatus, raidResultStatus;
+        private string raidRewardRunId, raidRewardOwner;
+        private bool raidRewardsSaved;
         private ImagineQuest.Student.StudentStatusService raidStudentStatus;
 
         public static void LaunchRaidPractice()
@@ -235,8 +237,14 @@ namespace ImagineQuest.Gameplay
                 return;
             }
 
-            // Practice has no quest service or checkpoint to turn in. Keep the
-            // existing QuestSession so the returning ship still belongs to the class.
+            if (cryptRelicClaimed && !SaveRaidRewards())
+            {
+                (modal == raidResult ? raidResultStatus : raidPauseStatus).text =
+                    raidStudentStatus.Connection;
+                return;
+            }
+
+            // Keep the class context while returning to the ship.
             returning = true;
             ShowModal(null);
             raidDeparture.transform.SetAsLastSibling();
@@ -436,6 +444,10 @@ namespace ImagineQuest.Gameplay
 
         private void StartRaid()
         {
+            raidStudentStatus.Reconnect();
+            raidRewardOwner = raidStudentStatus.UserId;
+            raidRewardRunId = System.Guid.NewGuid().ToString("N");
+            raidRewardsSaved = false;
             inRaid = true;
             ResetCrypt();
             raidDamageFlash = 0;
@@ -467,11 +479,21 @@ namespace ImagineQuest.Gameplay
 
         private void ShowRaidResult(bool won)
         {
+            if (won)
+                raidResultStatus.text = SaveRaidRewards() ? "Rewards saved" :
+                    raidStudentStatus.Connection;
             raidResultTitle.text = won ? "Tidekeeper recovered." : "The crypt claims another.";
             raidResultText.text = $"{bladeTrial.BladeName}   /   {cryptGoldEarned} gold   •   {cryptXpEarned} XP";
             raidRetry.gameObject.SetActive(!won);
             raidReturn.GetComponent<RectTransform>().anchoredPosition = new Vector2(32, won ? -146 : -208);
             ShowModal(raidResult);
+        }
+
+        private bool SaveRaidRewards()
+        {
+            if (raidRewardsSaved) return true;
+            raidRewardsSaved = raidStudentStatus.RecordCinderQuayCompletion(raidRewardOwner, raidRewardRunId, cryptXpEarned, cryptGoldEarned);
+            return raidRewardsSaved;
         }
 
         private void RetryRaid()
