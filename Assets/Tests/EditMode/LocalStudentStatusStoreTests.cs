@@ -156,4 +156,64 @@ public sealed class LocalStudentStatusStoreTests
         Assert.AreEqual(0, awarded); Assert.AreEqual(500, saved.xp);
         Assert.AreEqual(12, saved.activity.Count); Assert.AreEqual(20, saved.receipts.Count);
     }
+
+    [Test]
+    public void PowerSpendingPersistsWithoutChangingOtherRewardsOrChargingRetries()
+    {
+        var reward = Reward("run", 400); reward.Gold = 100;
+        store.Award("a", new[] { reward }, out _);
+        var now = new DateTime(2026, 11, 29);
+        store.UsePower("a", "use-1", "lunch", now, out _);
+        store = new LocalStudentStatusStore(directory);
+        var saved = store.UsePower("a", "use-1", "lunch", now, out _);
+        Assert.AreEqual(70, saved.crystals);
+        Assert.AreEqual(400, saved.xp); Assert.AreEqual(100, saved.gold);
+        Assert.AreEqual(50, saved.hearts); Assert.AreEqual(1, saved.powerUses.Count);
+        Assert.AreEqual(-10, saved.activity[0].crystals);
+        saved = store.Award("a", new[] { Reward("next", 5) }, out _);
+        Assert.AreEqual(71, saved.crystals);
+        Assert.AreEqual(0, store.Load("b").powerUses.Count);
+        Assert.Throws<InvalidOperationException>(() => store.UsePower("a", "use-1", "evaluation", now, out _));
+    }
+
+    [Test]
+    public void InsufficientFundsAndUnknownPowersCannotSpend()
+    {
+        var now = DateTime.Now;
+        store.Award("a", new[] { Reward("run", 45) }, out _);
+        Assert.Throws<InvalidOperationException>(() => store.UsePower("a", "use", "lunch", now, out _));
+        Assert.Throws<ArgumentException>(() => store.UsePower("a", "use", "unknown", now, out _));
+        Assert.AreEqual(9, store.Load("a").crystals);
+        Assert.AreEqual(0, store.Load("a").powerUses.Count);
+    }
+
+    [Test]
+    public void ReportCardLimitSurvivesReloadAndResetsInSeptember()
+    {
+        store.Award("a", new[] { Reward("run", 1000) }, out _);
+        store.UsePower("a", "annual-1", "report-card", new DateTime(2026, 9, 1), out _);
+        store = new LocalStudentStatusStore(directory);
+        Assert.Throws<InvalidOperationException>(() => store.UsePower("a", "annual-2", "report-card", new DateTime(2027, 8, 31), out _));
+        var saved = store.UsePower("a", "annual-3", "report-card", new DateTime(2027, 9, 1), out _);
+        Assert.AreEqual(100, saved.crystals);
+        saved = store.UsePower("a", "evaluation", "evaluation", new DateTime(2027, 9, 1), out _);
+        Assert.AreEqual(80, saved.crystals);
+        store.AdjustHearts("a", "reset", -50, "Reset", out _);
+        Assert.AreEqual(3, store.Load("a").powerUses.Count);
+    }
+
+    [Test]
+    public void ConcurrentUsesCannotOverdrawBalance()
+    {
+        store.Award("a", new[] { Reward("run", 50) }, out _);
+        int successes = 0;
+        System.Threading.Tasks.Parallel.For(0, 2, i => {
+            try {
+                store.UsePower("a", "concurrent-" + i, "lunch", DateTime.Now, out _);
+                System.Threading.Interlocked.Increment(ref successes);
+            } catch (InvalidOperationException) { }
+        });
+        Assert.AreEqual(1, successes);
+        Assert.AreEqual(0, store.Load("a").crystals);
+    }
 }

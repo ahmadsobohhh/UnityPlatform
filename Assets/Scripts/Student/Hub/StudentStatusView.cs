@@ -119,8 +119,8 @@ namespace ImagineQuest.Student
                 var item = activity[i];
                 activityTitle[i].text = item.Title;
                 activityDetail[i].text = (item.Time.HasValue ? item.Time.Value.ToLocalTime().ToString("MMM d · h:mm tt") + "  ·  " : "") + item.Detail;
-                activityDelta[i].text = item.Hearts != 0 ? Signed(item.Hearts) + (item.Hearts == 1 || item.Hearts == -1 ? " Heart" : " Hearts") : Signed(item.Xp) + " XP";
-                activityDelta[i].color = item.Hearts < 0 || item.Xp < 0 ? StatusUi.Rose : StatusUi.Teal;
+                activityDelta[i].text = item.Hearts != 0 ? Signed(item.Hearts) + (item.Hearts == 1 || item.Hearts == -1 ? " Heart" : " Hearts") : item.Xp != 0 ? Signed(item.Xp) + " XP" : Signed(item.Crystals) + " crystals";
+                activityDelta[i].color = item.Hearts < 0 || item.Xp < 0 || item.Crystals < 0 ? StatusUi.Rose : StatusUi.Teal;
             }
             if (toast != null && earned > previousSession)
             { toast.text = "+" + (earned - previousSession).ToString("N0") + " XP  •  SAVED"; toastUntil = Time.unscaledTime + 3.5f; }

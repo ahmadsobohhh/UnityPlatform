@@ -12,7 +12,7 @@ namespace ImagineQuest.Student
     public sealed class LocalStatusActivity
     {
         public string title, detail;
-        public long xp, hearts, unixSeconds;
+        public long xp, hearts, crystals, unixSeconds;
     }
 
     [Serializable]
@@ -24,6 +24,7 @@ namespace ImagineQuest.Student
         public int hearts = 50;
         public List<string> receipts = new List<string>();
         public List<LocalStatusActivity> activity = new List<LocalStatusActivity>();
+        public List<LocalPowerUse> powerUses = new List<LocalPowerUse>();
     }
 
     public sealed class LocalStatusReward
@@ -63,6 +64,12 @@ namespace ImagineQuest.Student
                 saved.hearts < 0 || saved.hearts > 50 || saved.receipts == null || saved.activity == null ||
                 saved.activity.Any(item => item == null || item.unixSeconds < 0 || item.unixSeconds > 253402300799L))
                 throw new InvalidDataException("Your local save needs review. The original file is preserved.");
+            // Saves created before power redemption have no power-use history.
+            if (saved.powerUses == null) saved.powerUses = new List<LocalPowerUse>();
+            if (saved.powerUses.Any(use => use == null || string.IsNullOrWhiteSpace(use.requestId) ||
+                string.IsNullOrWhiteSpace(use.powerId) || use.crystalCost <= 0 || use.schoolYear < 1 ||
+                use.unixSeconds < 0 || use.unixSeconds > 253402300799L))
+                throw new InvalidDataException("Your power history could not be read. The original save is preserved.");
             return saved;
         }
         public LocalStudentStatus Award(string owner, IEnumerable<LocalStatusReward> rewards, out long awarded)
@@ -91,6 +98,34 @@ namespace ImagineQuest.Student
                 return saved;
             }
         }
+        public LocalStudentStatus UsePower(string owner, string requestId, string powerId, DateTime now, out LocalPowerUse use)
+        {
+            if (string.IsNullOrWhiteSpace(requestId) || requestId.Length > 128)
+                throw new ArgumentException("A power-use receipt is required.");
+            var power = StudentPowerCatalog.Find(powerId);
+            lock (Gate)
+            {
+                var saved = Read(owner);
+                use = saved.powerUses.Find(item => item.requestId == requestId);
+                if (use != null)
+                {
+                    if (use.powerId != powerId) throw new InvalidOperationException("This receipt belongs to a different power.");
+                    return saved;
+                }
+                string unavailable = StudentPowerCatalog.UnavailableReason(power, saved.crystals, saved.powerUses, now);
+                if (unavailable != null) throw new InvalidOperationException(unavailable);
+                use = new LocalPowerUse {
+                    requestId = requestId, powerId = powerId, crystalCost = power.CrystalCost,
+                    schoolYear = StudentPowerCatalog.SchoolYear(now), unixSeconds = new DateTimeOffset(now).ToUnixTimeSeconds()
+                };
+                saved.crystals -= power.CrystalCost;
+                saved.powerUses.Insert(0, use);
+                AddActivity(saved, power.Name + " used", power.CrystalCost + " crystals spent • Receipt " + requestId, 0, 0, -power.CrystalCost);
+                Write(saved);
+                return saved;
+            }
+        }
+
         public LocalStudentStatus AdjustHearts(string owner, string eventId, int delta, string reason, out bool applied)
         {
             if (string.IsNullOrWhiteSpace(eventId) || string.IsNullOrWhiteSpace(reason) || reason.Trim().Length > 140 || delta == 0 || Math.Abs((long)delta) > 50)
@@ -110,9 +145,9 @@ namespace ImagineQuest.Student
                 Write(saved); return saved;
             }
         }
-        private static void AddActivity(LocalStudentStatus saved, string title, string detail, long xp, long hearts)
+        private static void AddActivity(LocalStudentStatus saved, string title, string detail, long xp, long hearts, long crystals = 0)
         {
-            saved.activity.Insert(0, new LocalStatusActivity { title = title, detail = detail, xp = xp, hearts = hearts,
+            saved.activity.Insert(0, new LocalStatusActivity { title = title, detail = detail, xp = xp, hearts = hearts, crystals = crystals,
                 unixSeconds = DateTimeOffset.UtcNow.ToUnixTimeSeconds() });
             if (saved.activity.Count > 12) saved.activity.RemoveRange(12, saved.activity.Count - 12);
         }
