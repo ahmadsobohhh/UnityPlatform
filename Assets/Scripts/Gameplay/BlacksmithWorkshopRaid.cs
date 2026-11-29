@@ -39,6 +39,7 @@ namespace ImagineQuest.Gameplay
         private CanvasGroup raidDepartureFade;
         private RectTransform raidDepartureTitle, raidDepartureRule;
         private TMP_Text raidPauseStatus, raidResultStatus;
+        private ImagineQuest.Student.StudentStatusService raidStudentStatus;
 
         public static void LaunchRaidPractice()
         {
@@ -78,6 +79,7 @@ namespace ImagineQuest.Gameplay
             scaler.referenceResolution = new Vector2(1600, 900);
             scaler.matchWidthOrHeight = .5f;
             hud = canvas.transform;
+            raidStudentStatus = ImagineQuest.Student.StudentStatusService.GetOrCreate();
 
             raidDamageVeil = Panel("Damage flash", hud, new Vector2(.5f, .5f), Vector2.zero, Vector2.zero, Color.clear).GetComponent<Image>();
             raidDamageVeil.rectTransform.anchorMin = Vector2.zero;
@@ -282,6 +284,7 @@ namespace ImagineQuest.Gameplay
         private void UpdateRaid()
         {
             if (returning || arrivingAtForge || !Application.isFocused) return;
+            if (!inRaid && raidStudentStatus != null && raidStudentStatus.Snapshot != null) UpdateRaidHud();
             var key = Keyboard.current;
             if (key != null && key.escapeKey.wasPressedThisFrame && modal != raidResult)
             {
@@ -445,6 +448,7 @@ namespace ImagineQuest.Gameplay
             raidCombat.Begin(bladeTrial.Damage);
             combatGuideShown = vaultGuideShown = secondCombatGuideShown = relicGuideShown = false;
             prompt.text = "";
+            ShowModal(sealIntroduction);
             UpdateRaidHud();
             ShowModal(sealIntroduction);
         }
@@ -491,10 +495,15 @@ namespace ImagineQuest.Gameplay
             raidTitle.text = inRaid ? (cryptCleared ? "Claim the relic" : !cryptFirstOpen ? "Read the seal" :
                 !cryptSecondOpen && raidCombat.Wave == 1 && raidCombat.Remaining == 0 ? "Open the vault" : "Explore the crypt") : bladeForged ? bladeTrial.BladeName :
                 bladeTrial.Complete ? "Forge your blade" : "Work the three stations";
+            string totalXp = raidStudentStatus != null && raidStudentStatus.Snapshot != null
+                ? raidStudentStatus.Snapshot.Xp.ToString("N0") : "—";
+            string forgeProgress = bladeForged
+                ? $"{bladeTrial.Damage} damage   •   {bladeTrial.Correct}/3 correct"
+                : $"{bladeTrial.Total}/3 stations";
             raidScore.text = inRaid ? (raidCombat.Remaining > 0
                 ? $"HP {raidCombat.Health}   •   {raidCombat.Remaining} left   •   {cryptGoldEarned}g / {cryptXpEarned} XP"
                 : $"HP {raidCombat.Health}   •   {cryptGoldEarned} gold   •   {cryptXpEarned} XP")
-                : bladeForged ? $"{bladeTrial.Damage} damage   •   {bladeTrial.Correct}/3 correct" : $"{bladeTrial.Total}/3 stations";
+                : $"{forgeProgress}   •   {totalXp} XP";
             raidHealthBar.enabled = inRaid;
             raidHealthBar.rectTransform.sizeDelta = new Vector2(308f * raidCombat.Health / WorkshopRaidCombat.MaxHealth, 3);
         }

@@ -18,7 +18,6 @@ namespace ImagineQuest.Student
         [SerializeField] private string[] avatarIds;
         [SerializeField] private TMP_FontAsset font;
 
-        private IStudentDashboardRepository repository;
         private FirebaseAuth auth;
         private RectTransform panel;
         private RectTransform powersOverlay;
@@ -29,6 +28,9 @@ namespace ImagineQuest.Student
         private Button refreshButton;
         private int requestVersion;
         private bool loading;
+        private bool authListenerAttached;
+        private bool hasObservedAuthUser;
+        private string observedAuthUserId;
         private StudentStatusService liveStatus;
         private bool profileLoaded;
 
@@ -41,6 +43,7 @@ namespace ImagineQuest.Student
         {
             liveStatus = StudentStatusService.GetOrCreate();
             liveStatus.Changed += RenderLiveStatus;
+            ImagineQuest.Gameplay.StudentAvatarIdentity.Changed += OnAvatarIdentityChanged;
             Refresh();
         }
 
@@ -49,8 +52,16 @@ namespace ImagineQuest.Student
             requestVersion++;
             loading = false;
             if (powersOverlay != null) powersOverlay.gameObject.SetActive(false);
-            if (auth != null) auth.StateChanged -= OnAuthChanged;
+            if (auth != null && authListenerAttached) auth.StateChanged -= OnAuthChanged;
+            authListenerAttached = false;
+            hasObservedAuthUser = false;
             if (liveStatus != null) liveStatus.Changed -= RenderLiveStatus;
+            ImagineQuest.Gameplay.StudentAvatarIdentity.Changed -= OnAvatarIdentityChanged;
+        }
+
+        private void OnAvatarIdentityChanged()
+        {
+            if (isActiveAndEnabled && !loading) Refresh();
         }
 
         private void OnDestroy()
@@ -61,30 +72,96 @@ namespace ImagineQuest.Student
 
         private void OnApplicationFocus(bool focused)
         {
-            if (focused && isActiveAndEnabled && !loading) Refresh();
+            // Live balances are already observed by StudentStatusService. Only retry
+            // automatically on focus if the initial dashboard profile never loaded.
+            if (focused && isActiveAndEnabled && !loading && !profileLoaded) Refresh();
         }
 
-        private void OnAuthChanged(object sender, EventArgs args) { Refresh(); }
+        private void OnAuthChanged(object sender, EventArgs args)
+        {
+            string currentUserId = auth?.CurrentUser?.UserId;
+            if (hasObservedAuthUser && currentUserId == observedAuthUserId) return;
+            observedAuthUserId = currentUserId;
+            hasObservedAuthUser = true;
+            if (isActiveAndEnabled) Refresh();
+        }
+
+        private void SubscribeToAuthChanges()
+        {
+            if (auth == null) auth = FirebaseAuth.DefaultInstance;
+            if (authListenerAttached) return;
+            // Record the current identity before subscribing because Firebase may
+            // immediately raise StateChanged when a listener is attached.
+            observedAuthUserId = auth.CurrentUser?.UserId;
+            hasObservedAuthUser = true;
+            auth.StateChanged += OnAuthChanged;
+            authListenerAttached = true;
+        }
 
         public async void Refresh()
         {
             if (!isActiveAndEnabled || panel == null) return;
             int version = ++requestVersion;
             loading = true;
-            ShowUnavailable("Loading your dashboard...");
+            if (profileLoaded)
+                statusText.text = "Refreshing your dashboard...";
+            else
+                ShowUnavailable("Loading your dashboard...");
             refreshButton.interactable = false;
             try
             {
+                // Local-save mode owns balances locally, but a signed-in student's
+                // appearance still lives in their Firebase profile. Load that profile
+                // independently so the dashboard portrait matches the character creator.
+                if (liveStatus != null && liveStatus.IsLocal)
+                {
+                    var localProfile = new System.Collections.Generic.Dictionary<string, object>
+                    {
+                        { "username", "Student" }
+                    };
+                    string cachedAvatarId = ImagineQuest.Gameplay.StudentAvatarIdentity.AvatarId;
+                    if (!string.IsNullOrWhiteSpace(cachedAvatarId))
+                        localProfile["avatarId"] = cachedAvatarId;
+
+                    try
+                    {
+                        var localDependencies = await FirebaseApp.CheckAndFixDependenciesAsync();
+                        if (!IsCurrent(version)) return;
+                        if (localDependencies == DependencyStatus.Available)
+                        {
+                            SubscribeToAuthChanges();
+                            var localUser = auth.CurrentUser;
+                            if (localUser != null)
+                            {
+                                string localUid = localUser.UserId;
+                                var localProfileSnapshot = await FirebaseFirestore.DefaultInstance.Collection("users")
+                                    .Document(localUid).GetSnapshotAsync(Source.Default);
+                                if (!IsCurrent(version) || auth.CurrentUser?.UserId != localUid) return;
+                                if (localProfileSnapshot.Exists)
+                                {
+                                    Render(StudentDashboardSnapshot.FromDocuments(localProfileSnapshot.ToDictionary(), null, null));
+                                    return;
+                                }
+                            }
+                        }
+                    }
+                    catch (Exception exception)
+                    {
+                        // Keep local balances available if the profile service is offline;
+                        // use the account-scoped cached appearance as a fallback.
+                        Debug.LogWarning("[StudentDashboard] Could not refresh local-mode profile: " + exception.Message);
+                    }
+
+                    Render(StudentDashboardSnapshot.FromDocuments(localProfile, null, null));
+                    return;
+                }
+
                 var dependencies = await FirebaseApp.CheckAndFixDependenciesAsync();
                 if (!IsCurrent(version)) return;
                 if (dependencies != DependencyStatus.Available)
                     throw new InvalidOperationException("Firebase dependencies unavailable.");
 
-                if (auth == null) auth = FirebaseAuth.DefaultInstance;
-                auth.StateChanged -= OnAuthChanged;
-                auth.StateChanged += OnAuthChanged;
-                if (repository == null) repository = new StudentDashboardRepository(FirebaseFirestore.DefaultInstance);
-
+                SubscribeToAuthChanges();
                 var user = auth.CurrentUser;
                 if (user == null)
                 {
@@ -93,16 +170,14 @@ namespace ImagineQuest.Student
                 }
 
                 string uid = user.UserId;
-                if (!StudentCloudConfig.Enabled)
-                {
-                    var profile = await FirebaseFirestore.DefaultInstance.Collection("users").Document(uid).GetSnapshotAsync(Source.Server);
-                    if (!IsCurrent(version) || auth.CurrentUser?.UserId != uid) return;
-                    Render(StudentDashboardSnapshot.FromDocuments(profile.Exists ? profile.ToDictionary() : null, null, null));
-                    return;
-                }
-                var snapshot = await repository.LoadAsync(uid);
+                // StudentStatusService owns the wallet and teacher-controlled standing. It
+                // initializes missing student records and keeps them live; do not race it
+                // with a second set of server-only wallet/standing reads from the dashboard.
+                var profile = await FirebaseFirestore.DefaultInstance.Collection("users")
+                    .Document(uid).GetSnapshotAsync(Source.Default);
                 if (!IsCurrent(version) || auth.CurrentUser?.UserId != uid) return;
-                Render(snapshot);
+                Render(StudentDashboardSnapshot.FromDocuments(
+                    profile.Exists ? profile.ToDictionary() : null, null, null));
             }
             catch (Exception exception)
             {
@@ -157,10 +232,10 @@ namespace ImagineQuest.Student
         private void RenderLiveStatus()
         {
             if (!profileLoaded || liveStatus == null) return;
-            if (auth?.CurrentUser?.UserId != liveStatus.UserId) return;
+            if (!liveStatus.IsLocal && auth?.CurrentUser?.UserId != liveStatus.UserId) return;
             if (!liveStatus.Ready)
             {
-                levelText.text = heartsText.text = "—";
+                levelText.text = crystalsText.text = goldText.text = heartsText.text = "—";
                 statusText.text = liveStatus.Connection;
                 return;
             }

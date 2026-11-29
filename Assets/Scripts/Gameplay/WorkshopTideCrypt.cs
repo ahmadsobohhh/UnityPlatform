@@ -110,8 +110,8 @@ namespace ImagineQuest.Gameplay
             }
             WorldLabel("Seal inscription", "ANCHOR  /  MOON  /  FLAME", new Vector3(0, 2.8f, -12.55f),
                 new Vector2(390, 50), 24, Gold, true);
-            WorldLabel("Vault inscription", "What is 2 × 3?", new Vector3(0f, 2.35f, -27.25f),
-                new Vector2(740, 110), 42, Cream, true);
+            WorldLabel("Vault inscription", "OFFER  2 × 3", new Vector3(-3.4f, 2.35f, -28.55f),
+                new Vector2(300, 49), 28, Gold, true);
 
             foreach (float z in new[] { -20f, -25f, -39f, -44f, -49f, -54f })
                 foreach (int sign in new[] { -1, 1 })
