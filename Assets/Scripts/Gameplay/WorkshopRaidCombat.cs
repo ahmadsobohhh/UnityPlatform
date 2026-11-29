@@ -177,7 +177,7 @@ namespace ImagineQuest.Gameplay
             {
                 Wave++;
                 effects.Play(RaidCue.Wave);
-                int count = Wave == 1 ? 3 : 3;
+                int count = Wave == 1 ? 3 : 5;
                 for (int i = 0; i < count; i++)
                     Spawn(new Vector3((i - (count - 1) * .5f) * 2.1f, .026f,
                         (Wave == 1 ? -22f : -47f) - i % 2 * 2.2f), i);
@@ -303,7 +303,7 @@ namespace ImagineQuest.Gameplay
                         player.position.z < -6.5f && ClearPathToPlayer(foe))
                     {
                         bool blocked = guard && Vector3.Dot(player.forward, -contact.normalized) > .2f;
-                        int hit = foe.Kind == RaiderKind.Warder ? 23 : foe.Kind == RaiderKind.Skirmisher ? 12 : 16;
+                        int hit = foe.Kind == RaiderKind.Warder ? 26 : foe.Kind == RaiderKind.Skirmisher ? 13 : 18;
                         Health = Mathf.Max(0, Health - (blocked ? hit / 5 : hit));
                         recoil = 1;
                         hitPause = .055f;
