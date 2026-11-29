@@ -85,6 +85,48 @@ public sealed class StudentLocalProgressTests
         Profile("local-guest"); Assert.AreEqual(175, status.Snapshot.Xp); Assert.AreEqual(49, status.Snapshot.Hearts);
     }
 
+    [UnityTest]
+    public IEnumerator CinderQuayCompletionPublishesRewardsBeforeReturningToShip()
+    {
+        Assert.AreEqual("1", Environment.GetEnvironmentVariable("IMAGINEQUEST_OFFLINE_TESTS"));
+        QuestSession.Instance?.Clear();
+        status = StudentStatusService.GetOrCreate();
+        directory = Path.Combine(Application.temporaryCachePath, "LocalProgressTests-" + Guid.NewGuid().ToString("N"));
+        Profile("local-guest");
+        new LocalStudentStatusStore(directory).AdjustHearts("local-guest", "teacher", -3, "Classroom standing", out _);
+        status.Reconnect();
+        yield return SceneManager.LoadSceneAsync("BlacksmithRoom");
+        yield return null;
+        room = UnityEngine.Object.FindFirstObjectByType<BlacksmithRoomBootstrap>();
+        yield return new WaitForSecondsRealtime(2.45f);
+        Call("StartRaid");
+        typeof(BlacksmithRoomBootstrap).GetField("cryptGoldEarned", Private).SetValue(room, 197);
+        typeof(BlacksmithRoomBootstrap).GetField("cryptXpEarned", Private).SetValue(room, 250);
+        typeof(BlacksmithRoomBootstrap).GetField("cryptRelicClaimed", Private).SetValue(room, true);
+        Call("ShowRaidResult", true);
+        Assert.AreEqual(250, status.Snapshot.Xp);
+        Assert.AreEqual(197, status.Snapshot.Gold);
+        Assert.AreEqual(50, status.Snapshot.Crystals);
+        Assert.AreEqual(47, status.Snapshot.Hearts);
+        Call("ShowRaidResult", true);
+        Assert.AreEqual(250, status.Snapshot.Xp, "Showing the result again must not duplicate rewards.");
+        Call("ReturnFromRaid");
+        float deadline = Time.realtimeSinceStartup + 15;
+        while ((SceneManager.GetActiveScene().name != "QuestArena" || SceneTransition.IsTransitioning) &&
+               Time.realtimeSinceStartup < deadline) yield return null;
+        Assert.AreEqual("QuestArena", SceneManager.GetActiveScene().name);
+        Assert.AreEqual(250, status.Snapshot.Xp);
+        Assert.AreEqual(197, status.Snapshot.Gold);
+        UnityEngine.Object.Destroy(status.gameObject);
+        yield return null;
+        status = StudentStatusService.GetOrCreate();
+        Profile("local-guest");
+        Assert.AreEqual(250, status.Snapshot.Xp);
+        Assert.AreEqual(197, status.Snapshot.Gold);
+        Assert.AreEqual(50, status.Snapshot.Crystals);
+        Assert.AreEqual(47, status.Snapshot.Hearts);
+    }
+
     [UnityTearDown]
     public IEnumerator TearDown()
     {

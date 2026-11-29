@@ -137,11 +137,12 @@ namespace ImagineQuest.Gameplay
     /// </summary>
     public sealed class TeacherQuestLobby : MonoBehaviour
     {
-        private const string AssignmentId = "pirate-voyage";
-        private const string QuestDefinitionId = "celestial-clock";
+        internal const string AssignmentId = "cinder-quay";
+        internal const string QuestDefinitionId = "cinder-quay";
 
         private TMP_Text statusLabel;
         private Button toggleButton;
+        private Button editQuestionsButton;
         private TMP_Text toggleLabel;
         private GameObject runtimeCard;
         private bool unlocked;
@@ -181,21 +182,28 @@ namespace ImagineQuest.Gameplay
 
             var title = QuestLobbyUi.CreateText("Title", runtimeCard.transform,
                 new Vector2(0.08f, 0.61f), new Vector2(0.92f, 0.82f), 27f);
-            title.text = "The Celestial Clock";
+            title.text = "Cinder Quay";
             title.fontStyle = FontStyles.Bold;
             title.alignment = TextAlignmentOptions.MidlineLeft;
             title.color = QuestLobbyUi.Cream;
 
             statusLabel = QuestLobbyUi.CreateText("Status", runtimeCard.transform,
-                new Vector2(0.08f, 0.29f), new Vector2(0.92f, 0.58f), 18f);
+                new Vector2(0.08f, 0.40f), new Vector2(0.92f, 0.59f), 18f);
             statusLabel.alignment = TextAlignmentOptions.TopLeft;
             statusLabel.textWrappingMode = TextWrappingModes.Normal;
             statusLabel.color = new Color(0.90f, 0.84f, 0.72f, 0.94f);
 
             toggleButton = QuestLobbyUi.CreateButton("TogglePirateQuestButton", runtimeCard.transform,
-                "LOADING QUEST", new Vector2(0.08f, 0.07f), new Vector2(0.92f, 0.23f));
+                "LOADING QUEST", new Vector2(0.08f, 0.23f), new Vector2(0.92f, 0.37f));
             toggleLabel = toggleButton.GetComponentInChildren<TMP_Text>();
             toggleButton.onClick.AddListener(() => StartCoroutine(ToggleRoutine()));
+            editQuestionsButton = QuestLobbyUi.CreateButton("Edit Cinder Quay Questions", runtimeCard.transform,
+                "EDIT QUESTIONS", new Vector2(.08f, .06f), new Vector2(.92f, .20f));
+            editQuestionsButton.interactable = false;
+            editQuestionsButton.onClick.AddListener(() => {
+                var editor = GetComponent<CinderQuayQuestionEditor>() ?? gameObject.AddComponent<CinderQuayQuestionEditor>();
+                editor.Open(classId);
+            });
         }
 
         private IEnumerator RefreshRoutine()
@@ -220,7 +228,7 @@ namespace ImagineQuest.Gameplay
             statusLabel.text = "Checking the current assignment...";
             toggleButton.interactable = false;
             var task = FirebaseFirestore.DefaultInstance.Collection("classes").Document(classId)
-                .Collection("questAssignments").Document(AssignmentId).GetSnapshotAsync();
+                .Collection("questAssignments").Document(AssignmentId).GetSnapshotAsync(Source.Server);
             yield return new WaitUntil(() => task.IsCompleted);
 
             if (!SessionStillMatches())
@@ -233,8 +241,7 @@ namespace ImagineQuest.Gameplay
                 yield break;
             }
 
-            unlocked = task.Result.Exists && task.Result.ContainsField("isUnlocked") &&
-                       task.Result.GetValue<bool>("isUnlocked");
+            unlocked = IsSelected(task.Result.Exists ? task.Result.ToDictionary() : null);
             Render();
         }
 
@@ -244,6 +251,7 @@ namespace ImagineQuest.Gameplay
                 yield break;
 
             toggleButton.interactable = false;
+            editQuestionsButton.interactable = false;
             var user = FirebaseAuth.DefaultInstance.CurrentUser;
             if (user == null || user.UserId != requestUserId)
             {
@@ -270,7 +278,7 @@ namespace ImagineQuest.Gameplay
             var payload = new Dictionary<string, object>
             {
                 { "questId", QuestDefinitionId },
-                { "title", "The Riddle of the Celestial Clock" },
+                { "title", "Cinder Quay" },
                 { "questDefinitionId", QuestDefinitionId },
                 { "questVersion", "1.0.0" },
                 { "assignmentId", AssignmentId },
@@ -303,8 +311,20 @@ namespace ImagineQuest.Gameplay
             return current != null && current.UserId == requestUserId && isActiveAndEnabled;
         }
 
+        internal static bool IsSelected(Dictionary<string, object> assignment)
+        {
+            return assignment != null &&
+                   assignment.TryGetValue("questDefinitionId", out var questId) &&
+                   questId is string id && id == QuestDefinitionId &&
+                   assignment.TryGetValue("state", out var state) &&
+                   state is string value && value == "open" &&
+                   assignment.TryGetValue("isUnlocked", out var isUnlocked) &&
+                   isUnlocked is bool selected && selected;
+        }
+
         private void Render()
         {
+            editQuestionsButton.interactable = unlocked;
             if (statusLabel != null)
             {
                 statusLabel.text = unlocked
@@ -323,6 +343,7 @@ namespace ImagineQuest.Gameplay
 
         private void SetUnavailable(string message)
         {
+            if (editQuestionsButton != null) editQuestionsButton.interactable = false;
             if (statusLabel != null)
                 statusLabel.text = message;
             if (toggleLabel != null)

@@ -22,6 +22,13 @@ namespace ImagineQuest.Student
         private RectTransform panel;
         private RectTransform powersOverlay;
         private Button powersButton;
+        private TMP_Text powersBalance, powerConfirmationTitle, powerConfirmationText;
+        private RectTransform powerConfirmation;
+        private Button confirmPowerButton, cancelPowerButton;
+        private readonly Button[] powerUseButtons = new Button[3], powerReceiptButtons = new Button[3];
+        private readonly TMP_Text[] powerStates = new TMP_Text[3];
+        private string powersOwner, pendingPowerId, pendingPowerRequest;
+        private bool redeemingPower;
         private TMP_Text nameText, avatarFallback, levelText, crystalsText, goldText, heartsText, statusText;
         private Image avatarImage;
         private ImagineQuest.Characters.CharacterPreviewViewport avatarPortrait;
@@ -231,6 +238,7 @@ namespace ImagineQuest.Student
 
         private void RenderLiveStatus()
         {
+            RenderPowers();
             if (!profileLoaded || liveStatus == null) return;
             if (!liveStatus.IsLocal && auth?.CurrentUser?.UserId != liveStatus.UserId) return;
             if (!liveStatus.Ready)
@@ -287,7 +295,7 @@ namespace ImagineQuest.Student
             var refreshLabel = Text("Label", refresh, new Vector2(0.06f, 0.05f), new Vector2(0.94f, 0.95f), 22);
             refreshLabel.text = "Refresh";
             refreshLabel.alignment = TextAlignmentOptions.Center;
-            BuildPowersPreview();
+            BuildPowers();
             var recap = StudentStatusView.Attach(transform, false);
             nameText.rectTransform.anchorMax = new Vector2(.56f, nameText.rectTransform.anchorMax.y);
             StatusUi.Button("Personal recap button", panel, "Recap", .56f, .62f, .685f, .90f, recap.OpenRecap);
@@ -307,84 +315,187 @@ namespace ImagineQuest.Student
             if (bottomBar != null) powersOverlay.SetSiblingIndex(bottomBar.GetSiblingIndex());
         }
 
-        // UI-only examples: never infer ownership, costs or eligibility from the wallet.
-        // Keep this separate from Render/Refresh so preview data cannot affect student data.
-        private void BuildPowersPreview()
+        private void BuildPowers()
         {
-            powersButton = PreviewButton("OpenPowers", panel,
-                new Vector2(0.67f, 0.62f), new Vector2(0.82f, 0.90f), "Powers");
-            powersOverlay = Rect("PowersPreviewOverlay", transform, Vector2.zero, Vector2.one);
-            var shade = powersOverlay.gameObject.AddComponent<Image>();
-            shade.color = new Color(0f, 0f, 0f, 0.78f);
-            shade.raycastTarget = true;
-            var window = Rect("PowersWindow", powersOverlay,
-                new Vector2(0.12f, 0.16f), new Vector2(0.88f, 0.88f));
-            var background = window.gameObject.AddComponent<Image>();
-            background.color = new Color(0.06f, 0.055f, 0.09f, 1f);
-
-            var title = Text("Title", window, new Vector2(0.04f, 0.88f), new Vector2(0.74f, 0.97f), 32);
-            title.text = "Powers · Preview";
+            powersButton = PowerButton("OpenPowers", panel,
+                new Vector2(.67f, .62f), new Vector2(.82f, .90f), "Powers");
+            powersOverlay = Rect("PowersOverlay", transform, Vector2.zero, Vector2.one);
+            powersOverlay.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, .78f);
+            var window = Rect("PowersWindow", powersOverlay, new Vector2(.12f, .16f), new Vector2(.88f, .88f));
+            window.gameObject.AddComponent<Image>().color = new Color(.06f, .055f, .09f, 1);
+            var title = Text("Title", window, new Vector2(.04f, .88f), new Vector2(.74f, .97f), 32);
+            title.text = "Powers";
             title.fontStyle = FontStyles.Bold;
-            var close = PreviewButton("ClosePowers", window,
-                new Vector2(0.79f, 0.88f), new Vector2(0.96f, 0.97f), "Close");
-            close.onClick.AddListener(() =>
-            {
+            var close = PowerButton("ClosePowers", window, new Vector2(.79f, .88f), new Vector2(.96f, .97f), "Close");
+            close.onClick.AddListener(() => {
                 powersOverlay.gameObject.SetActive(false);
+                powerConfirmation.gameObject.SetActive(false);
+                pendingPowerId = pendingPowerRequest = null;
                 powersButton.Select();
             });
-            var intro = Text("Explanation", window, new Vector2(0.04f, 0.75f), new Vector2(0.96f, 0.87f), 19);
-            intro.enableWordWrapping = true;
-            intro.text = "Level up to unlock classroom privileges. Crystals will be needed to activate them. These examples are not your actual powers.";
-
-            PowerPreviewCard(window, "Lunch Power", "Leave class five minutes early for lunch, as permitted by your teacher.",
-                "Available · example only", "Crystal cost: TBD", 0.53f);
-            PowerPreviewCard(window, "Evaluation Power", "Ask your teacher for a clue on one evaluation question.",
-                "Locked · example only", "Crystal cost: TBD", 0.31f);
-            PowerPreviewCard(window, "Report Card Power", "Your teacher removes your lowest semester mark. Once per school year.",
-                "Locked · example only", "Crystal cost: TBD", 0.09f);
-            var footer = Text("PreviewNotice", window, new Vector2(0.04f, 0.015f), new Vector2(0.96f, 0.075f), 16);
-            footer.text = "Preview only · Unlock levels and costs await configuration. No Crystals will be spent.";
-            footer.enableWordWrapping = true;
-
-            powersButton.onClick.AddListener(() =>
-            {
+            powersBalance = Text("CrystalBalance", window, new Vector2(.04f, .80f), new Vector2(.96f, .87f), 24);
+            var intro = Text("Explanation", window, new Vector2(.04f, .75f), new Vector2(.96f, .80f), 18);
+            intro.text = "Spend crystals on a classroom privilege, then show the receipt to your teacher.";
+            for (int i = 0; i < StudentPowerCatalog.All.Count; i++)
+                BuildPowerCard(window, StudentPowerCatalog.All[i], i, .53f - i * .22f);
+            var footer = Text("PowerNotice", window, new Vector2(.04f, .015f), new Vector2(.96f, .075f), 16);
+            footer.text = "Report Card Power can be used once per school year (September–August).";
+            footer.textWrappingMode = TextWrappingModes.Normal;
+            BuildPowerConfirmation();
+            powersButton.onClick.AddListener(() => {
+                liveStatus.Reconnect();
+                powersOwner = liveStatus.UserId;
+                pendingPowerId = pendingPowerRequest = null;
+                powerConfirmation.gameObject.SetActive(false);
+                powersOverlay.SetAsLastSibling();
                 powersOverlay.gameObject.SetActive(true);
+                RenderPowers();
                 close.Select();
             });
             powersOverlay.gameObject.SetActive(false);
         }
 
-        private void PowerPreviewCard(Transform parent, string title, string description,
-            string state, string cost, float bottom)
+        private void BuildPowerCard(Transform parent, StudentPower power, int index, float bottom)
         {
-            var card = Rect(title, parent, new Vector2(0.04f, bottom), new Vector2(0.96f, bottom + 0.20f));
-            card.gameObject.AddComponent<Image>().color = new Color(0.13f, 0.11f, 0.19f, 1f);
-            var heading = Text("Name", card, new Vector2(0.025f, 0.65f), new Vector2(0.66f, 0.97f), 24);
-            heading.text = title;
+            var card = Rect(power.Name, parent, new Vector2(.04f, bottom), new Vector2(.96f, bottom + .20f));
+            card.gameObject.AddComponent<Image>().color = new Color(.13f, .11f, .19f, 1);
+            var heading = Text("Name", card, new Vector2(.025f, .65f), new Vector2(.66f, .97f), 24);
+            heading.text = power.Name;
             heading.fontStyle = FontStyles.Bold;
-            var detail = Text("Description", card, new Vector2(0.025f, 0.28f), new Vector2(0.66f, 0.65f), 18);
-            detail.text = description;
-            detail.enableWordWrapping = true;
-            var status = Text("State", card, new Vector2(0.025f, 0.03f), new Vector2(0.66f, 0.28f), 16);
-            status.text = state;
-            status.color = new Color(0.84f, 0.73f, 1f);
-            var price = Text("Cost", card, new Vector2(0.70f, 0.62f), new Vector2(0.975f, 0.94f), 18);
-            price.text = cost;
+            var detail = Text("Description", card, new Vector2(.025f, .28f), new Vector2(.66f, .65f), 18);
+            detail.text = power.Description;
+            detail.textWrappingMode = TextWrappingModes.Normal;
+            powerStates[index] = Text("State", card, new Vector2(.025f, .03f), new Vector2(.45f, .28f), 16);
+            powerStates[index].color = new Color(.84f, .73f, 1);
+            var price = Text("Cost", card, new Vector2(.70f, .62f), new Vector2(.975f, .94f), 18);
+            price.text = power.CrystalCost + " crystals";
             price.alignment = TextAlignmentOptions.Center;
-            var use = PreviewButton("UsePower", card,
-                new Vector2(0.70f, 0.12f), new Vector2(0.975f, 0.53f), "Use Power (soon)");
-            use.interactable = false;
-            // Deliberately no click handler or backend dependency.
+            powerUseButtons[index] = PowerButton("UsePower", card, new Vector2(.70f, .12f), new Vector2(.975f, .53f), "Use Power");
+            powerUseButtons[index].onClick.AddListener(() => BeginPowerUse(power.Id));
+            powerReceiptButtons[index] = PowerButton("LastReceipt", card, new Vector2(.46f, .035f), new Vector2(.66f, .27f), "Last receipt");
+            powerReceiptButtons[index].GetComponentInChildren<TMP_Text>().fontSize = 15;
+            powerReceiptButtons[index].onClick.AddListener(() => {
+                liveStatus.Reconnect();
+                if (liveStatus.UserId != powersOwner) return;
+                var use = liveStatus.LastPowerUse(power.Id);
+                if (use != null) ShowPowerReceipt(use);
+            });
         }
 
-        private Button PreviewButton(string name, Transform parent, Vector2 min, Vector2 max, string caption)
+        private void BuildPowerConfirmation()
+        {
+            powerConfirmation = Rect("PowerConfirmation", powersOverlay, Vector2.zero, Vector2.one);
+            powerConfirmation.gameObject.AddComponent<Image>().color = new Color(0, 0, 0, .8f);
+            var card = Rect("ConfirmationCard", powerConfirmation, new Vector2(.25f, .25f), new Vector2(.75f, .75f));
+            card.gameObject.AddComponent<Image>().color = new Color(.10f, .085f, .14f, 1);
+            powerConfirmationTitle = Text("Title", card, new Vector2(.06f, .79f), new Vector2(.94f, .95f), 28);
+            powerConfirmationText = Text("Details", card, new Vector2(.06f, .23f), new Vector2(.94f, .78f), 21);
+            powerConfirmationText.richText = false;
+            powerConfirmationText.textWrappingMode = TextWrappingModes.Normal;
+            powerConfirmationText.enableAutoSizing = true;
+            powerConfirmationText.fontSizeMin = 16;
+            powerConfirmationText.fontSizeMax = 21;
+            cancelPowerButton = PowerButton("CancelPower", card, new Vector2(.06f, .06f), new Vector2(.40f, .18f), "Cancel");
+            cancelPowerButton.onClick.AddListener(() => {
+                if (redeemingPower) return;
+                pendingPowerId = pendingPowerRequest = null;
+                powerConfirmation.gameObject.SetActive(false);
+            });
+            confirmPowerButton = PowerButton("ConfirmPower", card, new Vector2(.45f, .06f), new Vector2(.94f, .18f), "Use Power");
+            confirmPowerButton.onClick.AddListener(ConfirmPowerUse);
+            powerConfirmation.gameObject.SetActive(false);
+        }
+
+        private void RenderPowers()
+        {
+            if (powersBalance == null || liveStatus == null) return;
+            if (powersOwner != null && liveStatus.UserId != powersOwner)
+            {
+                powersOwner = pendingPowerId = pendingPowerRequest = null;
+                powerConfirmation.gameObject.SetActive(false);
+                powersOverlay.gameObject.SetActive(false);
+            }
+            bool available = liveStatus.Ready && liveStatus.IsLocal;
+            powersBalance.text = liveStatus.Ready ? "Balance · " + Format(liveStatus.Snapshot.Crystals) + " crystals" : "Loading your crystals...";
+            for (int i = 0; i < StudentPowerCatalog.All.Count; i++)
+            {
+                var power = StudentPowerCatalog.All[i];
+                string reason = available ? StudentPowerCatalog.UnavailableReason(power, liveStatus.Snapshot.Crystals, liveStatus.PowerUses, DateTime.Now)
+                    : "Saved balance unavailable";
+                powerStates[i].text = reason ?? "Available";
+                powerUseButtons[i].interactable = reason == null && !redeemingPower;
+                powerReceiptButtons[i].gameObject.SetActive(available && liveStatus.LastPowerUse(power.Id) != null);
+            }
+        }
+
+        private void BeginPowerUse(string powerId)
+        {
+            if (redeemingPower) return;
+            liveStatus.Reconnect();
+            if (!liveStatus.Ready || !liveStatus.IsLocal || liveStatus.UserId != powersOwner) return;
+            var power = StudentPowerCatalog.Find(powerId);
+            if (StudentPowerCatalog.UnavailableReason(power, liveStatus.Snapshot.Crystals, liveStatus.PowerUses, DateTime.Now) != null)
+            { RenderPowers(); return; }
+            pendingPowerId = powerId;
+            pendingPowerRequest = Guid.NewGuid().ToString("N");
+            powerConfirmationTitle.text = "Use " + power.Name + "?";
+            powerConfirmationText.text = power.Description + "\n\nSpend " + power.CrystalCost + " crystals. Your balance will be " +
+                Format(liveStatus.Snapshot.Crystals - power.CrystalCost) + " crystals.";
+            confirmPowerButton.gameObject.SetActive(true);
+            confirmPowerButton.GetComponentInChildren<TMP_Text>().text = "Use for " + power.CrystalCost + " crystals";
+            cancelPowerButton.GetComponentInChildren<TMP_Text>().text = "Cancel";
+            powerConfirmation.gameObject.SetActive(true);
+            cancelPowerButton.Select();
+        }
+
+        private void ConfirmPowerUse()
+        {
+            if (redeemingPower || pendingPowerId == null || pendingPowerRequest == null) return;
+            redeemingPower = true;
+            confirmPowerButton.interactable = false;
+            try
+            {
+                if (liveStatus.TryUsePower(powersOwner, pendingPowerRequest, pendingPowerId, out var use, out string error))
+                {
+                    pendingPowerId = pendingPowerRequest = null;
+                    ShowPowerReceipt(use);
+                }
+                else
+                {
+                    powerConfirmationText.text = error;
+                    liveStatus.Reconnect();
+                }
+            }
+            finally
+            {
+                redeemingPower = false;
+                confirmPowerButton.interactable = true;
+                RenderPowers();
+            }
+        }
+
+        private void ShowPowerReceipt(LocalPowerUse use)
+        {
+            var power = StudentPowerCatalog.Find(use.powerId);
+            powerConfirmationTitle.text = power.Name + " used";
+            powerConfirmationText.text = nameText.text + "\n" + power.Description + "\n\n" +
+                use.crystalCost + " crystals spent · " + DateTimeOffset.FromUnixTimeSeconds(use.unixSeconds).ToLocalTime().ToString("MMM d, yyyy h:mm tt") +
+                "\nReceipt " + use.requestId.Substring(0, Math.Min(8, use.requestId.Length)) +
+                "\n\nShow this receipt to your teacher.";
+            confirmPowerButton.gameObject.SetActive(false);
+            cancelPowerButton.GetComponentInChildren<TMP_Text>().text = "Done";
+            powerConfirmation.gameObject.SetActive(true);
+            cancelPowerButton.Select();
+        }
+
+        private Button PowerButton(string name, Transform parent, Vector2 min, Vector2 max, string caption)
         {
             var rect = Rect(name, parent, min, max);
             var image = rect.gameObject.AddComponent<Image>();
-            image.color = new Color(0.27f, 0.23f, 0.17f);
+            image.color = new Color(.27f, .23f, .17f);
             var button = rect.gameObject.AddComponent<Button>();
             button.targetGraphic = image;
-            var label = Text("Label", rect, new Vector2(0.04f, 0.05f), new Vector2(0.96f, 0.95f), 20);
+            var label = Text("Label", rect, new Vector2(.04f, .05f), new Vector2(.96f, .95f), 20);
             label.text = caption;
             label.alignment = TextAlignmentOptions.Center;
             return button;
