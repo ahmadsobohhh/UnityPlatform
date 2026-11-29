@@ -137,8 +137,8 @@ namespace ImagineQuest.Gameplay
     /// </summary>
     public sealed class TeacherQuestLobby : MonoBehaviour
     {
-        private const string AssignmentId = "pirate-voyage";
-        private const string QuestDefinitionId = "celestial-clock";
+        internal const string AssignmentId = "cinder-quay";
+        internal const string QuestDefinitionId = "cinder-quay";
 
         private TMP_Text statusLabel;
         private Button toggleButton;
@@ -181,7 +181,7 @@ namespace ImagineQuest.Gameplay
 
             var title = QuestLobbyUi.CreateText("Title", runtimeCard.transform,
                 new Vector2(0.08f, 0.61f), new Vector2(0.92f, 0.82f), 27f);
-            title.text = "The Celestial Clock";
+            title.text = "Cinder Quay";
             title.fontStyle = FontStyles.Bold;
             title.alignment = TextAlignmentOptions.MidlineLeft;
             title.color = QuestLobbyUi.Cream;
@@ -220,7 +220,7 @@ namespace ImagineQuest.Gameplay
             statusLabel.text = "Checking the current assignment...";
             toggleButton.interactable = false;
             var task = FirebaseFirestore.DefaultInstance.Collection("classes").Document(classId)
-                .Collection("questAssignments").Document(AssignmentId).GetSnapshotAsync();
+                .Collection("questAssignments").Document(AssignmentId).GetSnapshotAsync(Source.Server);
             yield return new WaitUntil(() => task.IsCompleted);
 
             if (!SessionStillMatches())
@@ -233,8 +233,7 @@ namespace ImagineQuest.Gameplay
                 yield break;
             }
 
-            unlocked = task.Result.Exists && task.Result.ContainsField("isUnlocked") &&
-                       task.Result.GetValue<bool>("isUnlocked");
+            unlocked = IsSelected(task.Result.Exists ? task.Result.ToDictionary() : null);
             Render();
         }
 
@@ -270,7 +269,7 @@ namespace ImagineQuest.Gameplay
             var payload = new Dictionary<string, object>
             {
                 { "questId", QuestDefinitionId },
-                { "title", "The Riddle of the Celestial Clock" },
+                { "title", "Cinder Quay" },
                 { "questDefinitionId", QuestDefinitionId },
                 { "questVersion", "1.0.0" },
                 { "assignmentId", AssignmentId },
@@ -301,6 +300,17 @@ namespace ImagineQuest.Gameplay
         {
             var current = FirebaseAuth.DefaultInstance.CurrentUser;
             return current != null && current.UserId == requestUserId && isActiveAndEnabled;
+        }
+
+        internal static bool IsSelected(Dictionary<string, object> assignment)
+        {
+            return assignment != null &&
+                   assignment.TryGetValue("questDefinitionId", out var questId) &&
+                   questId is string id && id == QuestDefinitionId &&
+                   assignment.TryGetValue("state", out var state) &&
+                   state is string value && value == "open" &&
+                   assignment.TryGetValue("isUnlocked", out var isUnlocked) &&
+                   isUnlocked is bool selected && selected;
         }
 
         private void Render()

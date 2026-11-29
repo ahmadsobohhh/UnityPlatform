@@ -1391,7 +1391,7 @@ namespace ImagineQuest.Gameplay
             demoCopy.text = "Forge a blade. Explore the Tide Crypt.";
             var demoPlay = CreateButton("Play Cinder Quay", quay.transform, "ENTER THE FORGE", top, top,
                 new Vector2(-144f, -106f), new Vector2(264f, 50f), new Color(.40f, .25f, .075f));
-            demoPlay.onClick.AddListener(BlacksmithRoomBootstrap.LaunchRaidPractice);
+            demoPlay.onClick.AddListener(() => LaunchCinderQuay(demoPlay));
             var preview = CreateButton("Watch chart preview", quay.transform, "WATCH PREVIEW", top, top,
                 new Vector2(144f, -106f), new Vector2(264f, 50f), ArenaLeather);
             preview.onClick.AddListener(PlayDummyQuest);
@@ -1409,6 +1409,63 @@ namespace ImagineQuest.Gameplay
                 new Vector2(280f, 46f), new Color(.15f, .106f, .073f));
             back.onClick.AddListener(CloseJournal);
             questPickerPanel.SetActive(false);
+        }
+
+        private async void LaunchCinderQuay(Button button)
+        {
+            if (!button.interactable) return;
+            button.interactable = false;
+            CloseJournal();
+            OpenArenaPanel("CINDER QUAY", "Checking your class quest...");
+            try
+            {
+                var user = FirebaseAuth.DefaultInstance.CurrentUser;
+                // Standalone editor practice keeps the existing direct launch route.
+                if (user == null && !ImagineQuest.Student.StudentCloudConfig.Enabled)
+                {
+                    BlacksmithRoomBootstrap.LaunchRaidPractice();
+                    return;
+                }
+                if (user == null)
+                {
+                    OpenArenaPanel("CINDER QUAY", "Sign in and open your class to play Cinder Quay.");
+                    return;
+                }
+
+                string owner = user.UserId;
+                string classId = ClassSelection.CurrentClassId;
+                if (string.IsNullOrWhiteSpace(classId))
+                    classId = QuestSession.Instance?.ClassId;
+                if (string.IsNullOrWhiteSpace(classId))
+                    classId = PlayerPrefs.GetString("SelectedClassId", string.Empty);
+                if (string.IsNullOrWhiteSpace(classId))
+                {
+                    OpenArenaPanel("CINDER QUAY", "Open your class before starting Cinder Quay.");
+                    return;
+                }
+
+                var assignment = await FirebaseFirestore.DefaultInstance.Collection("classes").Document(classId)
+                    .Collection("questAssignments").Document(TeacherQuestLobby.AssignmentId)
+                    .GetSnapshotAsync(Source.Server);
+                if (this == null || !isActiveAndEnabled || FirebaseAuth.DefaultInstance.CurrentUser?.UserId != owner)
+                    return;
+                if (!TeacherQuestLobby.IsSelected(assignment.Exists ? assignment.ToDictionary() : null))
+                {
+                    OpenArenaPanel("CINDER QUAY", "Your teacher hasn't selected Cinder Quay for this class yet.");
+                    return;
+                }
+                BlacksmithRoomBootstrap.LaunchRaidPractice();
+            }
+            catch (Exception ex)
+            {
+                Debug.LogWarning("[Cinder Quay] Could not check the class assignment: " + ex.Message);
+                if (this != null && isActiveAndEnabled)
+                    OpenArenaPanel("CINDER QUAY", "Could not check your class quest. Check your connection and try again.");
+            }
+            finally
+            {
+                if (button != null) button.interactable = true;
+            }
         }
 
         private void PlayDummyQuest()
