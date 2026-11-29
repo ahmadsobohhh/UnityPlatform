@@ -1350,9 +1350,9 @@ public static class SetupTeacherSelectClass
 
     static void LoadFont()
     {
-        // Match the Login scene's Sign In button without changing gameplay fonts.
+        // Use the Sign In heading's Almendra family; preserve each label's size and bold style.
         menuFont = AssetDatabase.LoadAssetAtPath<TMP_FontAsset>(
-            "Assets/TextMesh Pro/Resources/Fonts & Materials/LiberationSans SDF.asset");
+            "Assets/Text/WelcomePage/Almendra-Regular SDF.asset");
     }
 
     static void ApplyFont(TMP_Text tmp)
