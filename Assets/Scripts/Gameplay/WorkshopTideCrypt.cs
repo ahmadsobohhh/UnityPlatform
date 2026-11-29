@@ -19,6 +19,9 @@ namespace ImagineQuest.Gameplay
         private bool cryptRelicClaimed;
         private float cryptFeedbackUntil;
         private string cryptFeedback;
+        private const string SealRiddle = "First, I hold a ship in place.\n" +
+            "Next, I shine with a nighttime face.\n" +
+            "Last, I flicker with warmth and light.";
         private static readonly int[] SealOrder = { 1, 2, 0 };
         private static readonly string[] SealNames = { "Flame", "Anchor", "Moon" };
 
@@ -108,8 +111,8 @@ namespace ImagineQuest.Gameplay
                 AddSwitch(new Vector3(-3.5f + i * 3.5f, 0, -11.6f), i, false);
                 AddSwitch(new Vector3((i - 1) * 1.5f, 0, -27.25f), i, true);
             }
-            WorldLabel("Seal inscription", "ANCHOR  /  MOON  /  FLAME", new Vector3(0, 2.8f, -12.55f),
-                new Vector2(390, 50), 24, Gold, true);
+            WorldLabel("Seal inscription", SealRiddle, new Vector3(0, 3.05f, -12.4f),
+                new Vector2(820, 170), 29, Cream, true);
             WorldLabel("Vault inscription", "What is 2 × 3?", new Vector3(0f, 2.35f, -27.25f),
                 new Vector2(740, 110), 42, Cream, true);
 

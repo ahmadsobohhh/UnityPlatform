@@ -100,8 +100,7 @@ namespace ImagineQuest.Gameplay
                 "Every correct answer makes your sword stronger. What mighty blade will you create?",
                 "Enter the workshop");
             sealIntroduction = BuildBramGuide("Let’s crack the code!",
-                "These symbols hold the secret to the next room. Look for the clue, work out the order, " +
-                "and show this old crypt how clever you are!", "Let’s solve it!");
+                SealRiddle, "Let’s solve it!");
             combatIntroduction = BuildBramGuide("Time to test your blade!",
                 "You forged it—now give it a swing! Defeat the skeleton crew, guard against their attacks, " +
                 "and explore the hall for treasure.", "I’m ready!");
