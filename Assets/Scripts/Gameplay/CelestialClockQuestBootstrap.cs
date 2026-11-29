@@ -1405,9 +1405,13 @@ namespace ImagineQuest.Gameplay
                 WorkshopAssignmentLauncher.Launch(message => OpenArenaPanel("WORKSHOP", message));
             });
             var back = CreateButton("Close Quest Selection", card.transform, "RETURN TO SHIP",
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-152f, 30f),
                 new Vector2(280f, 46f), new Color(.15f, .106f, .073f));
             back.onClick.AddListener(CloseJournal);
+            var home = CreateButton("Quest Selection Home", card.transform, "RETURN HOME",
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(152f, 30f),
+                new Vector2(280f, 46f), ArenaLeather);
+            home.onClick.AddListener(ReturnToStudentHub);
             questPickerPanel.SetActive(false);
         }
 
@@ -1589,13 +1593,13 @@ namespace ImagineQuest.Gameplay
             var note = CreateText("Pause Note", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0f, 10f), new Vector2(480f, 82f), 21f, TextAlignmentOptions.Center,
                 ArenaCream);
-            note.text = arenaOnly ? "Take a break, or return to your class. Choose a quest at the ship's chart table."
+            note.text = arenaOnly ? "Take a break, or return home to your dashboard and classes."
                 : "Take a break, or return to the ship to choose another quest.";
             note.textWrappingMode = TextWrappingModes.Normal;
             var resume = CreateButton("Resume", card.transform, "RETURN TO DECK", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 98f), new Vector2(360f, 52f), ArenaLeather);
             resume.onClick.AddListener(TogglePause);
-            var leave = CreateButton("Leave Quest", card.transform, arenaOnly ? "RETURN TO CLASS" : "RETURN TO SHIP", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+            var leave = CreateButton("Leave Quest", card.transform, arenaOnly ? "RETURN HOME" : "RETURN TO SHIP", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 32f), new Vector2(260f, 38f), ArenaLeather);
             leave.onClick.AddListener(ReturnToStudentHub);
             pausePanel.SetActive(false);
@@ -1986,7 +1990,9 @@ namespace ImagineQuest.Gameplay
             if (arenaOnly)
             {
                 QuestSession.Instance?.Clear();
-                SceneTransition.LoadScene("ClassroomScene");
+                Time.timeScale = 1f;
+                UnlockCursor();
+                SceneTransition.LoadScene("StudentHub");
             }
             else
             {
