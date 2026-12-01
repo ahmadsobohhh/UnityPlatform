@@ -120,7 +120,29 @@ namespace ImagineQuest.Gameplay
             float innerEdge = floor.min.z + .018f;
             CryptSolid("Forge vestibule floor", new Vector3(floor.center.x, -.101f, (outerEdge + innerEdge) * .5f),
                 new Vector3(floor.size.x - .02f, .2f, innerEdge - outerEdge));
+            DisableHiddenPropColliders(forge.transform, anvil, hearth, bench);
             DressForgeInCryptStyle(forge.transform, anvil, hearth, anvilBounds, benchBounds, floor);
+        }
+
+        /// <summary>
+        /// The original room's props are hidden and replaced by crypt dressing, but their colliders
+        /// stayed active: students bumped into invisible furniture and could stand on an invisible
+        /// raised dais above the new aisle carpet ("floating"). Keep only the structural shell
+        /// (flat floors, walls, roof, doors) and the three interactive fixtures solid.
+        /// </summary>
+        private static void DisableHiddenPropColliders(Transform forge, Transform anvil, Transform hearth, Transform bench)
+        {
+            var structural = new[] { "FLOORS", "WALLS", "ROOFS", "DOORS" }
+                .Select(group => forge.GetComponentsInChildren<Transform>(true).FirstOrDefault(part => part.name == group))
+                .Where(group => group != null).ToArray();
+            foreach (var collider in forge.GetComponentsInChildren<Collider>(true))
+            {
+                var part = collider.transform;
+                if (part.IsChildOf(anvil) || part.IsChildOf(hearth) || part.IsChildOf(bench)) continue;
+                var group = structural.FirstOrDefault(root => part.IsChildOf(root));
+                bool keep = group != null && (group.name != "FLOORS" || collider.bounds.max.y < .15f);
+                if (!keep) collider.enabled = false;
+            }
         }
 
         private static void PlaceAnvilBesideAisle(Transform anvil)

@@ -181,6 +181,12 @@ public class BlacksmithWorkshopPlayTests
         Physics.SyncTransforms();
         Assert.That(Physics.Raycast(new Ray(new Vector3(0, 1, -4.1f), Vector3.back), out var closed, 1.4f), Is.True);
         Assert.That(closed.collider.transform.IsChildOf(door.transform), Is.True);
+        // "The Forger's Secret": the teaching portal comes first and its key wakes the three stations.
+        Assert.That(room.transform.Find("Portal - Teaching portal"), Is.Not.Null, "The forge hides a teaching portal.");
+        Assert.That(room.transform.Find("Practice rune tablet"), Is.Null, "Portals replace the old practice rune tablets.");
+        Assert.That((bool)Field("portalQuestForgeKey"), Is.False, "The stations stay locked until the teaching key is earned.");
+        Call("PortalQuestMarkComplete", "teach-forge", false);
+        Assert.That((bool)Field("portalQuestForgeKey"), Is.True);
         var approach = new[] { new Vector3(.35f, .05f, -2), new Vector3(-1.5f, .05f, 1.6f), new Vector3(.55f, .05f, .2f) };
         for (int i = 0; i < spots.Length; i++)
         {
@@ -200,15 +206,16 @@ public class BlacksmithWorkshopPlayTests
         Assert.That(trial.Damage, Is.EqualTo(16));
         Call("ForgeRaidBlade");
         Assert.That(door.activeSelf, Is.False);
-        var weapon = view.Find("Forged longsword grip");
+        // 16 damage forges the tier-0 blade; every tier shares the same fist-sized grip.
+        var weapon = view.Find("Forged dagger grip");
         Assert.That(weapon, Is.Not.Null, "Use a textured sword in both forge variants.");
-        Assert.That(weapon.Find("Authored steel longsword").GetComponentInChildren<MeshRenderer>(), Is.Not.Null);
+        Assert.That(weapon.Find("Authored forged dagger").GetComponentInChildren<MeshRenderer>(), Is.Not.Null);
         var hand = weapon.Find("Right hand viewmodel");
         var handMesh = hand.GetComponent<MeshFilter>().sharedMesh;
         Assert.That(handMesh.vertexCount, Is.GreaterThan(60), "Main's fitted gauntlet must have real hand/sleeve geometry.");
         Assert.That(handMesh.subMeshCount, Is.EqualTo(3));
         Assert.That(hand.GetComponent<Renderer>().sharedMaterials.Length, Is.EqualTo(3));
-        Vector3 onScreen = view.GetComponent<Camera>().WorldToViewportPoint(hand.position);
+        Vector3 onScreen = view.GetComponentInChildren<Camera>().WorldToViewportPoint(hand.position);
         Assert.That(onScreen.x, Is.InRange(0f, 1f));
         Assert.That(onScreen.y, Is.InRange(0f, 1f));
         Call("PlaceRaidPlayer", new Vector3(0, .05f, -3.85f), 180f);
@@ -251,6 +258,9 @@ public class BlacksmithWorkshopPlayTests
         Physics.SyncTransforms();
         WalkTowardVault(22);
         Assert.That(player.transform.position.z, Is.GreaterThan(-13f));
+        foreach (int seal in new[] { 1, 2, 0 }) Call("TryCryptSeal", seal, false);
+        Assert.That(entrance.activeSelf, Is.True, "The seal runes sleep until the mystery portal's key is earned.");
+        Call("PortalQuestMarkComplete", "mystery", false);
         Call("TryCryptSeal", 0, false);
         Assert.That((int)Field("cryptOrder"), Is.Zero);
         foreach (int seal in new[] { 1, 2, 0 }) Call("TryCryptSeal", seal, false);
@@ -261,6 +271,10 @@ public class BlacksmithWorkshopPlayTests
         {
             if (wave == 2)
             {
+                Call("TryCryptSeal", 1, true);
+                Assert.That(vault.activeSelf, Is.True, "The vault stays sealed until the magic-word portal's key is earned.");
+                Call("PortalQuestMarkComplete", "teach-crypt", false);
+                Call("PortalQuestMarkComplete", "magic", false);
                 Call("TryCryptSeal", 2, true);
                 Assert.That(vault.activeSelf, Is.True);
                 Call("TryCryptSeal", 1, true);
@@ -272,7 +286,7 @@ public class BlacksmithWorkshopPlayTests
             }
             Call("PlaceRaidPlayer", new Vector3(0, .06f, wave == 1 ? -18f : -38f), 180f);
             tick.Invoke(combat, new object[] { 2f, null });
-            Assert.That(enemies.Count, Is.EqualTo(wave == 1 ? 3 : 4));
+            Assert.That(enemies.Count, Is.EqualTo(wave == 1 ? 3 : 5), "Wave 2 is four skeletons plus the Crypt Warden boss.");
             tick.Invoke(combat, new object[] { .6f, null }); // Finish the spawn rise before attempting a real hit.
             while (enemies.Count > 0)
             {

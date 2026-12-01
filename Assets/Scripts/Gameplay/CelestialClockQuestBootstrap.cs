@@ -70,6 +70,10 @@ namespace ImagineQuest.Gameplay
         [SerializeField, Range(0.8f, 3f)] private float moveSpeed = 1.4f;
         private readonly List<Collider> deckSurfaces = new List<Collider>();
         private Transform shipRoot;
+        // Ship portal cinematics (ShipPortalCinematic.cs) and the helm spawn.
+        private Canvas interfaceCanvas;
+        private bool hasHelmSpawn;
+        private Vector3 helmSpawn;
 
         private readonly List<CelestialClockStation> stations = new List<CelestialClockStation>();
         private readonly List<Button> answerButtons = new List<Button>();
@@ -134,6 +138,7 @@ namespace ImagineQuest.Gameplay
             }
             ConfigureAtmosphere();
             BuildWorld();
+            if (arenaOnly) ShipDaytimeLook.Apply(playerController.GetComponentInChildren<Camera>(true));
             BuildInterface();
         }
 
@@ -170,13 +175,111 @@ namespace ImagineQuest.Gameplay
             playerController.SetInputEnabled(false);
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
+            // Back from a quest world: the Aurora sails out of the portal instead of the title card.
+            bool returning = QuestPortalHandoff.ConsumeReturn();
+            if (returning)
+            {
+                bool returned = false;
+                var cinematic = ShipPortalCinematic.PlayReturn(CreatePortalStage(), "THE AURORA RETURNS", () => returned = true);
+                if (cinematic != null)
+                {
+                    while (!returned && cinematic != null) yield return null;
+                    arrivingOnShip = false;
+                    BeginExploration();
+                    GreetReturningNavigator();
+                    yield break;
+                }
+            }
             bool handoff = SceneTransition.IsTransitioning;
             if (handoff) playerController.SetArrivalProgress(0);
             while (SceneTransition.IsTransitioning) yield return null;
             yield return QuestArrival.Play(transform, "THE AURORA", "QUEST ARENA", playerController.SetArrivalProgress, handoff);
             arrivingOnShip = false;
             BeginExploration();
+            if (returning) GreetReturningNavigator();
         }
+
+        private ShipPortalStage CreatePortalStage() => new ShipPortalStage
+        {
+            ShipRoot = shipRoot,
+            WaterLevel = .2f, // the Astral Ocean plane (CreateOcean)
+            Player = playerController,
+            Hud = interfaceCanvas,
+            HiddenDuring = new[] { questChartMarker },
+            HasHelm = hasHelmSpawn,
+            HelmPosition = helmSpawn,
+            HelmYaw = 0f
+        };
+
+        /// <summary>Captain Esme welcomes the student back after the return cinematic.</summary>
+        private void GreetReturningNavigator()
+        {
+            string quest = string.IsNullOrWhiteSpace(QuestPortalHandoff.QuestTitle) ? "your quest" : QuestPortalHandoff.QuestTitle;
+            string body;
+            if (QuestPortalHandoff.QuestCompleted)
+            {
+                var rewards = new List<string>();
+                if (QuestPortalHandoff.XpEarned > 0) rewards.Add("+" + QuestPortalHandoff.XpEarned + " XP");
+                if (QuestPortalHandoff.GoldEarned > 0) rewards.Add("+" + QuestPortalHandoff.GoldEarned + " gold");
+                body = "Welcome back aboard, navigator!\n\nYou completed <b>" + quest + "</b>. Splendid work out there." +
+                       (rewards.Count > 0 ? "\n\n<color=#FFD27A><b>" + string.Join("   •   ", rewards) + "</b></color>" : string.Empty) +
+                       "\n\nThe Aurora sails on to the next adventure! Visit the chart table when you're ready for another quest.";
+                ProceduralSfxHost.Play(Sfx.Fanfare);
+            }
+            else
+            {
+                body = "Good to see you back aboard, navigator.\n\n<b>" + quest + "</b> will be waiting whenever you want to try again." +
+                       "\n\nThe Aurora sails on. Visit the chart table to choose your next quest.";
+            }
+            OpenArenaPanel("CAPTAIN ESME", body);
+        }
+
+        /// <summary>
+        /// Plays the optional teacher intro video, then sails the Aurora through the departure portal and
+        /// calls <paramref name="launch"/> under the portal swirl. Falls back to <paramref name="fallback"/>
+        /// (the old immediate launch) when the cinematic cannot play.
+        /// </summary>
+        private void SailThroughPortal(string caption, string scene, Action<ShipPortalCinematic> launch, Action fallback,
+            float launchTimeout, Action<string> aborted, string introVideoUrl = null)
+        {
+            if (ShipPortalCinematic.IsPlaying || videoVisible) return;
+            CloseJournal();
+            if (!ShipPortalCinematic.CanLoadScene(scene))
+            {
+                fallback?.Invoke();
+                return;
+            }
+            if (!string.IsNullOrWhiteSpace(introVideoUrl))
+            {
+                // "At the end of the intro video, the ship will go through a portal."
+                PlayQuestVideo(introVideoUrl, Depart, Depart,
+                    questChart != null ? questChart.position + Vector3.up * 1.1f : (Vector3?)null, false);
+                return;
+            }
+            Depart();
+
+            void Depart()
+            {
+                if (this == null) return;
+                if (!ShipPortalCinematic.PlayDeparture(CreatePortalStage(), caption, scene, launch, launchTimeout, aborted))
+                    fallback?.Invoke();
+            }
+        }
+
+        private void SailToCinderQuay() => SailThroughPortal("SETTING SAIL FOR CINDER QUAY", "BlacksmithRoom",
+            _ => BlacksmithRoomBootstrap.LaunchRaidPractice(), BlacksmithRoomBootstrap.LaunchRaidPractice, 4f,
+            message => OpenArenaPanel("CINDER QUAY", message ?? "The portal flickered shut before the Aurora could pass. Try again from the chart table."),
+            QuestSession.Instance?.IntroVideoUrl);
+
+        private void SailToWorkshop() => SailThroughPortal("SETTING SAIL FOR THE AURORA'S REPAIR", "BlacksmithRoom",
+            cinematic => WorkshopAssignmentLauncher.Launch(message =>
+            {
+                // The assignment check failed after the portal: sail back to the deck and explain.
+                if (cinematic != null) cinematic.Abort(message);
+                else if (this != null) OpenArenaPanel("WORKSHOP", message);
+            }),
+            () => WorkshopAssignmentLauncher.Launch(message => OpenArenaPanel("WORKSHOP", message)), 25f,
+            message => OpenArenaPanel("WORKSHOP", message ?? "The workshop could not start. Try again from the chart table."));
 
         public async Task RefreshStudentAppearanceAsync(IAppearanceRepository source=null)
         {
@@ -218,7 +321,7 @@ namespace ImagineQuest.Gameplay
         }
         private static async Task ObserveAppearanceRead(Task operation) {try {await operation;} catch(Exception) {}}
 
-        private void PlayQuestVideo(string url, Action completed, Action exited = null, Vector3? worldAnchor = null)
+        private void PlayQuestVideo(string url, Action completed, Action exited = null, Vector3? worldAnchor = null, bool offerAssignedQuest = true)
         {
             if (string.IsNullOrWhiteSpace(url) || url.Contains("ForBigger", StringComparison.OrdinalIgnoreCase))
                 url = openingVideoUrl;
@@ -248,7 +351,7 @@ namespace ImagineQuest.Gameplay
             {
                 questVideo.WorldAnchor = null;
             }
-            questVideo.AssignedQuestAction = arenaOnly ? () => WorkshopAssignmentLauncher.Launch(message => OpenArenaPanel("WORKSHOP", message)) : (Action)null;
+            questVideo.AssignedQuestAction = arenaOnly && offerAssignedQuest ? () => WorkshopAssignmentLauncher.Launch(message => OpenArenaPanel("WORKSHOP", message)) : (Action)null;
             Debug.Log("[Quest Video] Opening configured URL: " + url);
             questVideo.Play(url, () =>
             {
@@ -270,7 +373,7 @@ namespace ImagineQuest.Gameplay
 
         private void Update()
         {
-            if (arrivingOnShip) return;
+            if (arrivingOnShip || ShipPortalCinematic.IsPlaying) return;
             if (personalStatus != null && personalStatus.IsOpen)
             {
                 if (Keyboard.current != null && Keyboard.current.escapeKey.wasPressedThisFrame) personalStatus.CloseRecap();
@@ -278,7 +381,7 @@ namespace ImagineQuest.Gameplay
             }
             if (questChartMarker != null)
                 questChartMarker.SetActive(!videoVisible && !journalVisible && !pauseVisible && !briefingVisible);
-            if (videoVisible || Keyboard.current == null)
+            if (videoVisible || Keyboard.current == null || GameSettingsOverlay.BlocksInput)
                 return;
 
             if (Keyboard.current.escapeKey.wasPressedThisFrame)
@@ -575,7 +678,14 @@ namespace ImagineQuest.Gameplay
             var player = new GameObject("Student Navigator");
             player.tag = "Player";
             player.transform.position = DeckPosition(0.45f, -5.8f);
-            if (arenaOnly && ArenaDeckPlacement.TryClearArea(deckSurfaces,
+            if (arenaOnly && TryFindHelmSpawn(out var helmStation))
+            {
+                // The ship hub starts the navigator at the wheel, facing the bow (+Z).
+                hasHelmSpawn = true;
+                helmSpawn = helmStation;
+                player.transform.SetPositionAndRotation(helmStation, Quaternion.LookRotation(Vector3.forward));
+            }
+            else if (arenaOnly && ArenaDeckPlacement.TryClearArea(deckSurfaces,
                     new[] { new Vector2(.45f, -2.55f), new Vector2(0f, -2.1f), new Vector2(.4f, -.75f) },
                     new Vector2(.5f, .5f), out var middleDeck))
                 player.transform.position = middleDeck;
@@ -599,6 +709,8 @@ namespace ImagineQuest.Gameplay
             cameraObject.transform.SetParent(cameraPivot.transform, false);
             cameraObject.transform.localPosition = new Vector3(0f, 0f, -1.25f);
             var camera = cameraObject.AddComponent<Camera>();
+            // The deck is always third person; students asked for a narrower third-person view.
+            camera.fieldOfView = GameplaySettings.ThirdPersonFov;
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = ArenaHaze;
             camera.nearClipPlane = 0.05f;
@@ -1007,6 +1119,42 @@ namespace ImagineQuest.Gameplay
             pointer.text = "▼";
         }
 
+        /// <summary>
+        /// A clear deck spot just aft of the ship's wheel (the helmsman's place), or, without a wheel
+        /// (placeholder ship), the quarterdeck spot behind the fallback helm near the stern.
+        /// </summary>
+        private bool TryFindHelmSpawn(out Vector3 spawn)
+        {
+            var helm = FindShipHelm();
+            Vector3 wheel = new Vector3(1.75f, 0f, -5.25f); // matches the fallback "Aurora Helm" position
+            if (helm != null)
+            {
+                wheel = helm.transform.position;
+                var visual = helm.GetComponentInChildren<Renderer>();
+                if (visual != null) wheel = visual.bounds.center;
+            }
+            // Stand just aft of the wheel, one step outside its 1.08 m "TAKE THE HELM" reach, so the
+            // arrival is not greeted by a prompt but the wheel is right in front of the student.
+            var interaction = helm != null ? helm.transform.position : wheel;
+            var candidates = new[]
+            {
+                new Vector2(wheel.x, wheel.z - 1.2f), new Vector2(wheel.x, wheel.z - 1.35f),
+                new Vector2(wheel.x - .3f, wheel.z - 1.2f), new Vector2(wheel.x + .3f, wheel.z - 1.2f),
+                new Vector2(wheel.x, wheel.z - 1.55f), new Vector2(wheel.x, wheel.z - 1.05f)
+            };
+            foreach (var candidate in candidates)
+            {
+                if (!ArenaDeckPlacement.TryClearArea(deckSurfaces, new[] { candidate }, new Vector2(.36f, .36f), out spawn))
+                    continue;
+                if (helm == null || (interaction - (spawn + Vector3.up * .68f)).sqrMagnitude > 1.15f * 1.15f)
+                    return true;
+            }
+            if (ArenaDeckPlacement.TrySurface(deckSurfaces, wheel.x, wheel.z - 1.3f, out spawn))
+                return true;
+            spawn = default;
+            return false;
+        }
+
         private GameObject FindShipHelm()
         {
             if (shipRoot != null)
@@ -1274,6 +1422,7 @@ namespace ImagineQuest.Gameplay
 
             var canvasObject = new GameObject(arenaOnly ? "Quest Arena Interface" : "Celestial Clock Interface");
             var canvas = canvasObject.AddComponent<Canvas>();
+            interfaceCanvas = canvas;
             canvas.renderMode = RenderMode.ScreenSpaceOverlay;
             canvas.sortingOrder = 20;
             var scaler = canvasObject.AddComponent<CanvasScaler>();
@@ -1400,10 +1549,7 @@ namespace ImagineQuest.Gameplay
                 top, top, new Vector2(0f, -294f), new Vector2(624f, 62f), ArenaLeather);
             if (!ImagineQuest.Student.StudentCloudConfig.Enabled)
                 workshop.GetComponentInChildren<TMP_Text>().text = "THE AURORA'S REPAIR  /  LOCAL PRACTICE";
-            workshop.onClick.AddListener(() => {
-                CloseJournal();
-                WorkshopAssignmentLauncher.Launch(message => OpenArenaPanel("WORKSHOP", message));
-            });
+            workshop.onClick.AddListener(SailToWorkshop);
             var back = CreateButton("Close Quest Selection", card.transform, "RETURN TO SHIP",
                 new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-152f, 30f),
                 new Vector2(280f, 46f), new Color(.15f, .106f, .073f));
@@ -1427,7 +1573,7 @@ namespace ImagineQuest.Gameplay
                 // Standalone editor practice keeps the existing direct launch route.
                 if (user == null && !ImagineQuest.Student.StudentCloudConfig.Enabled)
                 {
-                    BlacksmithRoomBootstrap.LaunchRaidPractice();
+                    SailToCinderQuay();
                     return;
                 }
                 if (user == null)
@@ -1465,7 +1611,7 @@ namespace ImagineQuest.Gameplay
                     return;
                 }
                 session.SetCinderQuayQuestions(CinderQuayQuestions.FromDocument(assignment.ToDictionary()));
-                BlacksmithRoomBootstrap.LaunchRaidPractice();
+                SailToCinderQuay();
             }
             catch (Exception ex)
             {
@@ -1591,14 +1737,14 @@ namespace ImagineQuest.Gameplay
         {
             pausePanel = CreateFullOverlay("Pause Overlay", parent, new Color(.035f, .025f, .02f, .38f));
             var card = CreateArenaCard("Pause Card", pausePanel.transform, new Vector2(.5f, .5f),
-                new Vector2(620f, 390f), Vector2.zero);
+                new Vector2(620f, 450f), Vector2.zero);
             var title = CreateText("Pause Title", card.transform, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
                 new Vector2(0f, -72f), new Vector2(500f, 42f), 32f, TextAlignmentOptions.Center,
                 ArenaCream);
             title.fontStyle = FontStyles.Bold;
             title.text = arenaOnly ? "Take a breather" : "PAUSED";
             var note = CreateText("Pause Note", card.transform, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-                new Vector2(0f, 10f), new Vector2(480f, 82f), 21f, TextAlignmentOptions.Center,
+                new Vector2(0f, 40f), new Vector2(480f, 82f), 21f, TextAlignmentOptions.Center,
                 ArenaCream);
             note.text = arenaOnly ? "Take a break, or return home to your dashboard and classes."
                 : "Take a break, or return to the ship to choose another quest.";
@@ -1609,6 +1755,9 @@ namespace ImagineQuest.Gameplay
             var leave = CreateButton("Leave Quest", card.transform, arenaOnly ? "RETURN HOME" : "RETURN TO SHIP", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 32f), new Vector2(260f, 38f), ArenaLeather);
             leave.onClick.AddListener(ReturnToStudentHub);
+            var settings = CreateButton("Settings", card.transform, "SETTINGS", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
+                new Vector2(0f, 158f), new Vector2(260f, 44f), ArenaLeather);
+            settings.onClick.AddListener(() => GameSettingsOverlay.Open());
             pausePanel.SetActive(false);
         }
 
@@ -1673,7 +1822,8 @@ namespace ImagineQuest.Gameplay
 
         public void HandleShipInteraction(QuestArenaShipAction action)
         {
-            if (videoVisible || briefingVisible || lessonVisible || journalVisible || pauseVisible || questComplete)
+            if (videoVisible || briefingVisible || lessonVisible || journalVisible || pauseVisible || questComplete ||
+                ShipPortalCinematic.IsPlaying)
                 return;
 
             if (arenaOnly)
@@ -2067,7 +2217,7 @@ namespace ImagineQuest.Gameplay
         {
             if (interactionText == null) return;
 
-            if (string.IsNullOrWhiteSpace(prompt) || arrivingOnShip || videoVisible || lessonVisible ||
+            if (string.IsNullOrWhiteSpace(prompt) || arrivingOnShip || ShipPortalCinematic.IsPlaying || videoVisible || lessonVisible ||
                 briefingVisible || pauseVisible || journalVisible || questComplete)
             {
                 interactionText.gameObject.SetActive(false);
@@ -2482,6 +2632,21 @@ namespace ImagineQuest.Gameplay
                 quest.UpdateInteractionPrompt((string)null);
         }
 
+        /// <summary>Teleports the navigator (controller disabled around the move) and aims the camera along <paramref name="facingYaw"/>.</summary>
+        public void PlaceAt(Vector3 position, float facingYaw)
+        {
+            if (characterController == null) characterController = GetComponent<CharacterController>();
+            if (characterController != null) characterController.enabled = false;
+            transform.SetPositionAndRotation(position, Quaternion.Euler(0f, facingYaw, 0f));
+            if (characterController != null) characterController.enabled = true;
+            yaw = facingYaw;
+            pitch = 14f;
+            horizontalVelocity = Vector3.zero;
+            verticalVelocity = 0f;
+            respawnPoint = position;
+            Physics.SyncTransforms();
+        }
+
         public void FocusProjection(Vector3? anchor)
         {
             projectionAnchor = anchor;
@@ -2563,7 +2728,10 @@ namespace ImagineQuest.Gameplay
             }
 
             var look = Cursor.lockState == CursorLockMode.Locked
-                ? Mouse.current.delta.ReadValue() * sensitivity : Vector2.zero;
+                ? Mouse.current.delta.ReadValue() * (GameplaySettings.MouseSensitivity * sensitivity / GameplaySettings.DefaultSensitivity)
+                : Vector2.zero;
+            if (GameplaySettings.InvertY) look.y = -look.y;
+            if (Camera.main != null) Camera.main.fieldOfView = GameplaySettings.ThirdPersonFov;
             yaw += look.x;
             pitch = Mathf.Clamp(pitch - look.y, -35f, 68f);
             var scroll = Mouse.current.scroll.ReadValue().y;

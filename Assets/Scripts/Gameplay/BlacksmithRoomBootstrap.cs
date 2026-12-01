@@ -25,6 +25,7 @@ namespace ImagineQuest.Gameplay
         private readonly List<Mesh> meshes = new List<Mesh>();
         private readonly List<Material> materials = new List<Material>();
         private CharacterController player;
+        private PlayerCameraRig cameraRig;
         private Transform view;
         private float pitch;
         private float fallSpeed;
@@ -37,6 +38,8 @@ namespace ImagineQuest.Gameplay
             raidPractice |= UnityEditor.SessionState.GetBool("ImagineQuest.CryptPreview", false);
 #endif
             launchRaidPractice = false;
+            // Only the raid consumes the portal-arrival flag; never let it leak into a later visit.
+            if (!raidPractice) QuestPortalHandoff.ConsumeArrival();
             Time.timeScale = 1f;
             previousPipeline = QualitySettings.renderPipeline;
             if (workshopPipeline != null) QualitySettings.renderPipeline = workshopPipeline;
@@ -82,7 +85,7 @@ namespace ImagineQuest.Gameplay
             camera.clearFlags = CameraClearFlags.SolidColor;
             camera.backgroundColor = new Color(0.08f, 0.06f, 0.04f);
             cameraObject.AddComponent<AudioListener>();
-            camera.fieldOfView = 68;
+            camera.fieldOfView = GameplaySettings.ActiveFov;
             if (raidPractice)
             {
                 BuildStationMarkers(true);
@@ -99,6 +102,8 @@ namespace ImagineQuest.Gameplay
                 BuildInterface();
                 InitializeQuest();
             }
+            // Must run after the scene builders above, which configure the head camera.
+            cameraRig = PlayerCameraRig.Attach(player, view);
         }
 
         private void BuildPrototypeWorkshop(Material wood, Material iron, Material stone, Material ember)

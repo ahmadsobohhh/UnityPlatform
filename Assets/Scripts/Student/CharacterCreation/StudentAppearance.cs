@@ -13,10 +13,10 @@ namespace ImagineQuest.Characters
         public static readonly string[] BoyHairNames = { "Bald", "Crew Cut", "Side Part", "Coils" };
         public static readonly string[] GirlHairNames = { "Bald", "Short Curls", "Long", "Twin Buns" };
         public static readonly string[] SkinNames = { "Porcelain", "Sand", "Honey", "Bronze", "Chestnut", "Ebony" };
-        public static readonly string[] HairColorNames = { "Midnight", "Brown", "Chestnut", "Copper", "Golden", "Silver" };
+        public static readonly string[] HairColorNames = { "Midnight", "Brown", "Chestnut", "Copper", "Golden", "Silver", "Ocean Blue", "Bubblegum", "Emerald", "Violet" };
         // Multipliers for the source's neutral light skin and hair textures; clothing never receives these tints.
         public static readonly Color[] SkinColors = { new Color(1f,.97f,.94f), new Color(.92f,.82f,.72f), new Color(.81f,.65f,.49f), new Color(.65f,.45f,.32f), new Color(.45f,.29f,.20f), new Color(.28f,.18f,.13f) };
-        public static readonly Color[] HairColors = { new Color(.12f,.10f,.10f), new Color(.31f,.21f,.15f), new Color(.47f,.27f,.16f), new Color(.66f,.30f,.15f), new Color(.90f,.69f,.32f), new Color(.78f,.79f,.78f) };
+        public static readonly Color[] HairColors = { new Color(.12f,.10f,.10f), new Color(.31f,.21f,.15f), new Color(.47f,.27f,.16f), new Color(.66f,.30f,.15f), new Color(.90f,.69f,.32f), new Color(.78f,.79f,.78f), new Color(.22f,.48f,.95f), new Color(.98f,.45f,.72f), new Color(.20f,.72f,.42f), new Color(.58f,.34f,.88f) };
         public static StudentAppearance Default => new StudentAppearance { Body=0, Skin=2, Hair=2, HairColor=1 };
         public string BodyName => Body == 1 ? "Girl" : "Boy";
         // 4/5 are compatibility-only styles, never offered as additional menu choices.

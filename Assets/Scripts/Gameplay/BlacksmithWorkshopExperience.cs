@@ -66,6 +66,7 @@ namespace ImagineQuest.Gameplay
             if (forgeLight != null) forgeLight.intensity = 2.25f + Mathf.PerlinNoise(t * 3, .5f) * .6f;
             AnimateAtmosphere(t);
             if (raidPractice) { UpdateRaid(); return; }
+            if (GameSettingsOverlay.BlocksInput) return;
             var keyboard = Keyboard.current;
             if (personalStatus != null && personalStatus.IsOpen)
             {
@@ -93,13 +94,15 @@ namespace ImagineQuest.Gameplay
             }
             int station = NearbyStation();
             bool portal = NearPortal();
-            prompt.text = portal ? (quest.Ready && quest.State.portalOpened ? "WALK INTO THE PORTAL TO RETURN  /  [ E ] Review repair kit" : "PORTAL DORMANT  /  Touch the Forge Stone after completing all three crafts")
-                : station >= 0 ? "[ E ]  " + StationNames[station] + "  /  " + CraftNames[station]
+            prompt.text = portal ? (quest.Ready && quest.State.portalOpened ? "WALK INTO THE PORTAL TO RETURN  /  [ E / SPACE ] Review repair kit" : "PORTAL DORMANT  /  Touch the Forge Stone after completing all three crafts")
+                : station >= 0 ? "[ E / SPACE ]  " + StationNames[station] + "  /  " + CraftNames[station]
                 : quest.Ready && quest.State.HasKey && !quest.State.portalOpened
                     ? "Touch the glowing Forge Stone in the center of the workshop"
                     : quest.Ready && quest.State.portalOpened ? "Walk into the emerald portal to return to the Aurora"
                     : "Find a glowing station to begin your repair";
-            if (keyboard != null && keyboard.eKey.wasPressedThisFrame)
+            bool spaceInteract = keyboard != null && keyboard.spaceKey.wasPressedThisFrame &&
+                (station >= 0 || (portal && quest.Ready && quest.State.portalOpened));
+            if (keyboard != null && (keyboard.eKey.wasPressedThisFrame || spaceInteract))
             {
                 if (portal && quest.Ready && quest.State.portalOpened) ShowCompletion();
                 else if (station >= 0) OpenStation(station);
@@ -112,12 +115,32 @@ namespace ImagineQuest.Gameplay
                 prompt.text = "Need a direction? Follow the station labels.  [ J ] opens your journal.";
         }
 
+        /// <summary>Walking-speed multiplier; the raid sets this from potions each frame.</summary>
+        private float moveSpeedMultiplier = 1f;
+
+        private const float JumpVelocity = 4.9f;
+
+        /// <summary>Mirrors the interaction rules so Space only skips the jump when it will be used.</summary>
+        private bool SpaceUseAvailable()
+        {
+            int station = NearbyStation();
+            if (raidPractice)
+                return (inRaid && cryptInteractInReach) ||
+                    (!bladeForged && portalQuestForgeKey && station >= 0 && (bladeTrial.Complete ? station == 0 : !bladeTrial.Answered(station)));
+            return station >= 0 || (NearPortal() && quest != null && quest.Ready && quest.State.portalOpened);
+        }
+
+        /// <summary>True while the player is jumping or falling.</summary>
+        private bool PlayerAirborne => player != null && !player.isGrounded;
+
         private bool MoveWorkshopPlayer(Keyboard keyboard)
         {
             var mouse = Mouse.current;
             Vector2 look = mouse == null ? Vector2.zero : mouse.delta.ReadValue();
-            player.transform.Rotate(0, look.x * .095f, 0);
-            pitch = Mathf.Clamp(pitch - look.y * .095f, -75, 75);
+            float sensitivity = GameplaySettings.MouseSensitivity;
+            if (GameplaySettings.InvertY) look.y = -look.y;
+            player.transform.Rotate(0, look.x * sensitivity, 0);
+            pitch = Mathf.Clamp(pitch - look.y * sensitivity, -75, 75);
             view.localRotation = Quaternion.Euler(pitch, 0, 0);
             Vector2 move = Vector2.zero;
             if (keyboard != null)
@@ -128,12 +151,35 @@ namespace ImagineQuest.Gameplay
                 if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) move.x--;
             }
             move = Vector2.ClampMagnitude(move, 1);
-            float speed = keyboard != null && keyboard.leftShiftKey.isPressed ? 4 : 2.8f;
-            fallSpeed = player.isGrounded ? -2 : fallSpeed + Physics.gravity.y * Time.deltaTime;
+            bool running = keyboard != null && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            float speed = (running ? 4.6f : 2.8f) * moveSpeedMultiplier;
+            // Space jumps unless it is being used to interact with something in range.
+            bool jump = keyboard != null && keyboard.spaceKey.wasPressedThisFrame && player.isGrounded &&
+                !SpaceUseAvailable();
+            if (jump) fallSpeed = JumpVelocity;
+            else fallSpeed = player.isGrounded && fallSpeed <= 0 ? -2 : fallSpeed + Physics.gravity.y * Time.deltaTime;
             var velocity = (player.transform.forward * move.y + player.transform.right * move.x) * speed;
             velocity.y = fallSpeed;
+            bool wasGrounded = player.isGrounded;
             player.Move(velocity * Time.deltaTime);
+            PlayMovementSounds(jump, wasGrounded, move.sqrMagnitude > 0 ? speed : 0);
             return move.sqrMagnitude > 0 || look.sqrMagnitude > 1;
+        }
+
+        private float footstepDistance;
+
+        private void PlayMovementSounds(bool jumped, bool wasGrounded, float speed)
+        {
+            if (effectsAudio == null) return;
+            if (jumped) ProceduralSfx.Play(effectsAudio, Sfx.Jump);
+            if (!wasGrounded && player.isGrounded && fallSpeed < -4f) ProceduralSfx.Play(effectsAudio, Sfx.Land);
+            // The held raid blade already plays its own stride sounds.
+            if (!player.isGrounded || speed <= 0 || (raidPractice && bladeForged)) return;
+            footstepDistance += speed * Time.deltaTime;
+            float stride = speed > 3.5f ? .85f : .68f;
+            if (footstepDistance < stride) return;
+            footstepDistance = 0;
+            ProceduralSfx.Play(effectsAudio, Sfx.Footstep);
         }
 
         private void CheckPortalContact()
@@ -159,13 +205,13 @@ namespace ImagineQuest.Gameplay
         private int NearbyStation()
         {
             int closest = -1;
-            float distance = 2.15f;
+            float distance = 2.6f;
             for (int i = 0; i < stationPositions.Length; i++)
             {
                 Vector3 flat = stationPositions[i] - player.transform.position;
                 flat.y = 0;
                 float aim = Vector3.Dot(view.forward, (stationPositions[i] - view.position).normalized);
-                if (flat.magnitude < distance && aim > (raidPractice ? .88f : .45f))
+                if (flat.magnitude < distance && aim > (raidPractice ? .78f : .35f))
                 { closest = i; distance = flat.magnitude; }
             }
             return closest;
@@ -174,7 +220,7 @@ namespace ImagineQuest.Gameplay
         private bool NearPortal()
         {
             Vector3 delta = PortalPosition - view.position;
-            return delta.magnitude < 2.7f && Vector3.Dot(view.forward, delta.normalized) > .45f;
+            return delta.magnitude < 3.1f && Vector3.Dot(view.forward, delta.normalized) > .35f;
         }
 
         private void ShowModal(GameObject next)
@@ -342,10 +388,13 @@ namespace ImagineQuest.Gameplay
             keyText = Label(key, "RETURN KEY  /  LOCKED", 18, 14, 258, 27, 18, Gold);
             Label(key, "Three crafts. Touch the stone.", 18, 44, 258, 23, 15, Cream);
             var footer = Panel("Controls backing", hud, Vector2.zero, new Vector2(0, 0), new Vector2(1600, 52), Ink);
-            Label(footer, "WASD  Move    SHIFT  Walk faster    MOUSE  Look    E  Interact    J  Journal    ESC  Menu", 26, 15, 1200, 28, 16, Cream);
+            Label(footer, "WASD / ARROWS  Move    SHIFT  Run    SPACE  Jump    MOUSE  Look    E / SPACE  Interact    J  Journal    ESC  Menu & Settings", 26, 15, 1200, 28, 16, Cream);
             saveText = Text(hud, "Save status", new Vector2(1, 0), new Vector2(-26, 65), new Vector2(780, 30), 15, Teal, TextAlignmentOptions.Right);
             prompt = Text(hud, "Interaction prompt", new Vector2(.5f, 0), new Vector2(0, 112), new Vector2(1100, 36), 22, Gold, TextAlignmentOptions.Center);
-            Text(hud, "Reticle", new Vector2(.5f, .5f), Vector2.zero, new Vector2(22, 22), 24, Cream, TextAlignmentOptions.Center).text = "+";
+            workshopReticle = Text(hud, "Reticle", new Vector2(.5f, .5f), Vector2.zero, new Vector2(80, 80), 24, Cream, TextAlignmentOptions.Center);
+            workshopReticle.text = "+";
+            ApplyWorkshopReticle();
+            GameplaySettings.Changed += ApplyWorkshopReticle;
 
             briefingPanel = Overlay("Captain's commission", out Transform brief, new Vector2(820, 580));
             Label(brief, "CAPTAIN ESME'S COMMISSION", 48, 38, 724, 30, 17, Gold);
@@ -377,7 +426,8 @@ namespace ImagineQuest.Gameplay
 
             pausePanel = Overlay("Workshop journal", out Transform journal, new Vector2(820, 650));
             Label(journal, "YOUR WORKSHOP JOURNAL", 44, 36, 732, 40, 28, Gold);
-            Button(journal, "PERSONAL RECAP", 500, 36, 276, 40, () => personalStatus.OpenRecap());
+            Button(journal, "PERSONAL RECAP", 420, 36, 190, 40, () => personalStatus.OpenRecap());
+            Button(journal, "SETTINGS", 626, 36, 150, 40, () => GameSettingsOverlay.Open());
             journalCopy = Label(journal, "", 44, 105, 732, 320, 23, Cream);
             Button(journal, "CONTINUE EXPLORING", 44, 452, 732, 54, () => ShowModal(null));
             Button(journal, "RETRY SAVE / CLOUD SYNC", 44, 523, 352, 48, () => quest.RetrySync());
@@ -392,6 +442,13 @@ namespace ImagineQuest.Gameplay
             Button(complete, "DELIVER THE KIT & RETURN", 44, 466, 500, 58, () => ReturnToShip(true));
             Button(complete, "STAY", 570, 466, 206, 58, () => ShowModal(null));
             personalStatus = ImagineQuest.Student.StudentStatusView.Attach(hud, true);
+        }
+
+        private TMP_Text workshopReticle;
+
+        private void ApplyWorkshopReticle()
+        {
+            if (workshopReticle != null) workshopReticle.fontSize = 30 * GameplaySettings.CrosshairScale;
         }
 
         private static Transform Panel(string name, Transform parent, Vector2 anchor, Vector2 offset, Vector2 size, Color color)
@@ -443,6 +500,7 @@ namespace ImagineQuest.Gameplay
         private void OnDestroy()
         {
             if (quest != null) quest.Changed -= RefreshProgress;
+            GameplaySettings.Changed -= ApplyWorkshopReticle;
             Cursor.lockState = CursorLockMode.None;
             Cursor.visible = true;
             foreach (var material in materials) Destroy(material);
