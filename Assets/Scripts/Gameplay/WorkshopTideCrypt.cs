@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using ImagineQuest.Gameplay.PracticeGames;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -22,6 +23,14 @@ namespace ImagineQuest.Gameplay
         private string cryptFeedback;
         private static readonly int[] SealOrder = { 1, 2, 0 };
         private static readonly string[] SealNames = { "Flame", "Anchor", "Moon" };
+        // Interaction tolerances: students found the original 0.28 m reticle / 2.15 m reach too fiddly.
+        private const float CryptReach = 2.6f, CryptAimTolerance = .42f;
+        private const float PracticeClueDelay = 20f, PracticeClueRepeat = 40f;
+
+        // Hidden placeholder modal shared by the portal lessons and practice games (see WorkshopPortalQuest).
+        private GameObject practiceModal;
+        private PracticeGameModalLink practiceModalLink;
+        private float practiceSealLinger, practiceVaultLinger;
 
         private sealed class CryptSwitch
         {
@@ -137,6 +146,8 @@ namespace ImagineQuest.Gameplay
             CryptCandleStand(new Vector3(-2.15f, 0, -58.0f), 30);
             CryptCandleStand(new Vector3(2.15f, 0, -58.0f), -30);
             DressPirateHall();
+            // The escape room's hidden doorways: teaching and practice portals (WorkshopPortalQuest.cs).
+            BuildPortalQuest();
             ResetCrypt();
         }
 
@@ -340,7 +351,9 @@ namespace ImagineQuest.Gameplay
             if (cryptSealGate == null) return;
             cryptOrder = 0;
             cryptFirstOpen = cryptSecondOpen = cryptCleared = cryptRelicClaimed = false;
-            cryptGoldEarned = cryptXpEarned = 0;
+            // Portal keys and their rewards are kept across a full restart; everything else starts over.
+            cryptGoldEarned = portalQuestBankedGold;
+            cryptXpEarned = portalQuestBankedXp;
             cryptFeedbackUntil = 0;
             cryptSealGate.SetActive(true);
             cryptVaultGate.SetActive(true);
@@ -351,6 +364,7 @@ namespace ImagineQuest.Gameplay
                 chest.Lid.localRotation = Quaternion.identity;
             }
             foreach (var seal in cryptSwitches) seal.Label.color = Gold;
+            practiceSealLinger = practiceVaultLinger = 0f;
         }
 
         private bool CryptWaveReady(int wave)
@@ -359,22 +373,31 @@ namespace ImagineQuest.Gameplay
             return wave == 1 ? cryptFirstOpen && z < -17f : cryptSecondOpen && z < -37f;
         }
 
+        /// <summary>True while a crypt interactable is in reach, so Space interacts instead of jumping.</summary>
+        private bool cryptInteractInReach;
+
         private void UpdateCryptInteraction(Keyboard keys)
         {
+            cryptInteractInReach = false;
             if (Time.time < cryptFeedbackUntil) { prompt.text = cryptFeedback; return; }
             prompt.text = "";
-            bool pressed = keys != null && keys.eKey.wasPressedThisFrame;
+            bool pressed = keys != null && !GameSettingsOverlay.BlocksInput &&
+                           (keys.eKey.wasPressedThisFrame || keys.spaceKey.wasPressedThisFrame);
             if (cryptCleared && !cryptRelicClaimed && CryptInReach(cryptRelic.position + Vector3.up * .85f))
             {
-                prompt.text = "[E]  Claim the Tidekeeper";
+                cryptInteractInReach = true;
+                prompt.text = "[E / SPACE]  Claim the Tidekeeper";
                 if (pressed)
                 {
                     cryptRelicClaimed = true;
                     cryptRelic.Rotate(-45, 0, 0, Space.Self);
+                    ProceduralSfx.Play(effectsAudio, Sfx.Chest);
                     cryptGoldEarned += 75;
                     cryptXpEarned += 100;
                     raidEffects.Burst(RaidCue.Forge, cryptRelic.position + Vector3.up * .8f, Vector3.up);
-                    ShowRaidResult(true);
+                    UpdateRaidHud();
+                    // Celebrate first; the result card then leads to the portal home.
+                    StartCoroutine(PortalQuestCelebrate());
                 }
                 return;
             }
@@ -382,7 +405,8 @@ namespace ImagineQuest.Gameplay
             {
                 var chest = cryptLoot[i];
                 if (chest.Claimed || !CryptInReach(chest.Lid.position + Vector3.up * .81f)) continue;
-                prompt.text = "[E]  " + chest.Name;
+                cryptInteractInReach = true;
+                prompt.text = "[E / SPACE]  " + chest.Name;
                 if (pressed) CollectCryptLoot(i);
                 return;
             }
@@ -390,10 +414,14 @@ namespace ImagineQuest.Gameplay
             {
                 if (seal.IsVault ? cryptSecondOpen : cryptFirstOpen) continue;
                 if (!CryptInReach(seal.Model.position + Vector3.up * .73f)) continue;
-                prompt.text = "[E]  " + seal.Label.text;
+                cryptInteractInReach = true;
+                bool asleep = seal.IsVault ? !portalQuestMagicKey : !portalQuestMysteryKey;
+                prompt.text = asleep ? "LOCKED  •  " + CryptRuneLockReason(seal.IsVault) : "[E / SPACE]  " + seal.Label.text;
                 if (pressed) TryCryptSeal(seal.Value, seal.IsVault);
+                AppendBramClue();
                 return;
             }
+            AppendBramClue();
         }
 
         private void CollectCryptLoot(int index)
@@ -402,6 +430,7 @@ namespace ImagineQuest.Gameplay
             if (chest.Claimed) return;
             chest.Claimed = true;
             chest.Lid.Rotate(-42, 0, 0, Space.Self);
+            ProceduralSfx.Play(effectsAudio, Sfx.Chest);
             cryptGoldEarned += chest.Gold;
             cryptXpEarned += chest.Xp;
             raidCombat.RecoverHealth(chest.Healing);
@@ -414,9 +443,9 @@ namespace ImagineQuest.Gameplay
         {
             var ray = target - view.position;
             float depth = Vector3.Dot(view.forward, ray);
-            // Use an actual small reticle target instead of a wide forward cone.
-            if (depth <= .08f || ray.sqrMagnitude > 2.15f * 2.15f ||
-                (ray - view.forward * depth).sqrMagnitude > .28f * .28f) return false;
+            // Use a reticle target rather than a wide forward cone, but forgiving enough for young players.
+            if (depth <= .08f || ray.sqrMagnitude > CryptReach * CryptReach ||
+                (ray - view.forward * depth).sqrMagnitude > CryptAimTolerance * CryptAimTolerance) return false;
             int count = Physics.RaycastNonAlloc(view.position, ray.normalized, cryptSightHits, ray.magnitude - .025f,
                 Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             if (count == cryptSightHits.Length) return false;
@@ -429,9 +458,21 @@ namespace ImagineQuest.Gameplay
         private void TryCryptSeal(int value, bool vault)
         {
             if (value < 0 || value >= 3 || (vault ? cryptSecondOpen : cryptFirstOpen)) return;
+            if (!vault && !portalQuestMysteryKey)
+            {
+                effectsAudio.PlayOneShot(errorSound, .3f);
+                CryptFeedback("The runes are asleep. " + CryptRuneLockReason(false), 2f);
+                return;
+            }
             if (vault && (raidCombat.Wave != 1 || raidCombat.Remaining != 0))
             {
                 CryptFeedback("Clear the burial hall first.");
+                return;
+            }
+            if (vault && !portalQuestMagicKey)
+            {
+                effectsAudio.PlayOneShot(errorSound, .3f);
+                CryptFeedback("The vault is sealed. " + CryptRuneLockReason(true), 2.2f);
                 return;
             }
             if (vault ? value != raidQuestions.Items[3].CorrectOption : value != SealOrder[cryptOrder])
@@ -445,6 +486,7 @@ namespace ImagineQuest.Gameplay
                 CryptFeedback(vault ? "The seal stays shut." : "The runes reset.");
                 return;
             }
+            if (vault) practiceVaultLinger = 0f; else practiceSealLinger = 0f; // progress resets Bram's clue timer
             var selected = cryptSwitches.Find(seal => seal.IsVault == vault && seal.Value == value);
             selected.Label.color = Teal;
             raidEffects.Burst(RaidCue.Forge, selected.Model.position + Vector3.up * .65f, Vector3.up);
@@ -452,20 +494,75 @@ namespace ImagineQuest.Gameplay
             {
                 cryptSecondOpen = true;
                 cryptVaultGate.SetActive(false);
+                ProceduralSfx.Play(effectsAudio, Sfx.StoneDoor);
                 CryptFeedback("The vault opens.");
             }
             else if (++cryptOrder == SealOrder.Length)
             {
                 cryptFirstOpen = true;
                 cryptSealGate.SetActive(false);
+                ProceduralSfx.Play(effectsAudio, Sfx.StoneDoor);
                 CryptFeedback("The seal opens.");
             }
         }
 
-        private void CryptFeedback(string message)
+        /// <summary>Which portal key a sleeping rune is waiting for.</summary>
+        private string CryptRuneLockReason(bool vault)
+        {
+            if (!vault) return "Find this gallery's hidden portal and earn its key!";
+            return !portalQuestCryptLessonKey ? "Learn in the teaching portal to the left of the vault door first!"
+                : "Earn the Vault Key from the magic-word portal to the right of the door!";
+        }
+
+        private void CryptFeedback(string message, float seconds = .75f)
         {
             cryptFeedback = message;
-            cryptFeedbackUntil = Time.time + .75f;
+            cryptFeedbackUntil = Time.time + seconds;
+        }
+
+        // ---------- Bram's clues ----------
+
+        /// <summary>
+        /// Bram (the guide NPC) chimes in when a student lingers at a riddle for a while without progress.
+        /// The first clue nudges; after a longer wait the seal clue spells out the order.
+        /// </summary>
+        private void AppendBramClue()
+        {
+            var p = player.transform.position;
+            bool atSeal = !cryptFirstOpen && p.z < -7.5f && p.z > -13.3f && Mathf.Abs(p.x) < 6.5f;
+            bool atVault = cryptFirstOpen && !cryptSecondOpen && raidCombat.Wave == 1 && raidCombat.Remaining == 0 &&
+                           p.z < -24f && p.z > -29.3f && Mathf.Abs(p.x) < 10.5f;
+            practiceSealLinger = atSeal ? practiceSealLinger + Time.deltaTime : 0f;
+            practiceVaultLinger = atVault ? practiceVaultLinger + Time.deltaTime : 0f;
+            string clue = null;
+            if (atSeal && !portalQuestMysteryKey)
+            {
+                if (practiceSealLinger > PracticeClueRepeat)
+                    clue = "Bram: \"Turn around! The portal shimmers on the wall to the right of the tunnel you came through.\"";
+                else if (practiceSealLinger > PracticeClueDelay)
+                    clue = "Bram: \"Psst! These runes are asleep. Look for a tiny sparkle of light: that's a hidden portal!\"";
+            }
+            else if (atVault && !portalQuestMagicKey)
+            {
+                if (practiceVaultLinger > PracticeClueDelay)
+                    clue = !portalQuestCryptLessonKey
+                        ? "Bram: \"See the teaching portal to the left of the vault door? Walk into it to learn the next secret.\""
+                        : "Bram: \"The magic-word portal is to the right of the vault door. Its key opens the vault!\"";
+            }
+            else if (practiceSealLinger > PracticeClueRepeat)
+            {
+                var order = new string[SealOrder.Length];
+                for (int i = 0; i < SealOrder.Length; i++) order[i] = SealNames[SealOrder[i]].ToUpperInvariant();
+                clue = "Bram: \"Read the words above the door from left to right: press " + string.Join(", then ", order) + ".\"";
+            }
+            else if (practiceSealLinger > PracticeClueDelay)
+                clue = "Bram: \"Psst! The words carved above the door tell you which runes to press, and in what order.\"";
+            else if (practiceVaultLinger > PracticeClueRepeat)
+                clue = "Bram: \"Work out the question on the vault wall step by step, then press E on the rune with that answer.\"";
+            else if (practiceVaultLinger > PracticeClueDelay)
+                clue = "Bram: \"The vault wants an answer, not a guess. Read the question carved on the wall beside the door.\"";
+            if (clue == null) return;
+            ShowHudClue(clue); // Bram's own speech toast above the prompt (the prompt stays one line)
         }
     }
 }

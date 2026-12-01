@@ -160,7 +160,7 @@ public sealed class CharacterCreation : MonoBehaviour
         ReadingFont(Label("Hair label",right,"Hairstyle",.07f,.45f,.94f,.52f,24,new Color(.94f,.90f,.79f)));
         for(int i=0;i<4;i++) {float left=i%2==0?.07f:.505f;float bottom=i<2?.36f:.27f;Option(right,StudentAppearance.HairName(appearance.Body,i),2,i,left,bottom,left+.405f,bottom+.075f);}
         ReadingFont(Label("Hair color label",right,"Hair Colour",.07f,.18f,.94f,.25f,24,new Color(.94f,.90f,.79f)));
-        for(int i=0;i<6;i++) Swatch(right,3,i,StudentAppearance.HairColors[i],.07f+i*.146f,.10f);
+        for(int i=0;i<StudentAppearance.HairColors.Length;i++) Swatch(right,3,i,StudentAppearance.HairColors[i],.07f+(i%5)*.175f,i<5?.105f:.035f,.15f);
         var tools=StatusUi.Rect("Preview tools",root,.06f,.065f,.53f,.135f);
         Button("Turn left",tools,"Turn Left",0,0,.23f,1,()=>preview.Rotate(-30));Button("Turn right",tools,"Turn Right",.25f,0,.48f,1,()=>preview.Rotate(30));
         pose=Button("Preview walking",tools,"Walk",.50f,0,.73f,1,()=>pose.GetComponentInChildren<TMP_Text>().text=preview.ToggleWalk()?"Idle":"Walk");
@@ -214,10 +214,10 @@ public sealed class CharacterCreation : MonoBehaviour
         var button=Button("Choice "+kind+" "+index,parent,name,l,b,r,t,()=>Select(kind,index));choices.Add(button);selections.Add((button,kind,index));
         var outline=button.gameObject.AddComponent<Outline>();outline.effectColor=gold;outline.effectDistance=new Vector2(2,-2);
     }
-    private void Swatch(Transform parent,int kind,int index,Color color,float left,float bottom)
+    private void Swatch(Transform parent,int kind,int index,Color color,float left,float bottom,float width=.12f)
     {
         string name=kind==1?StudentAppearance.SkinNames[index]:StudentAppearance.HairColorNames[index];
-        var button=Button("Choice "+kind+" "+index+" "+name,parent,"",left,bottom,left+.12f,bottom+.062f,()=>Select(kind,index));button.image.color=color;
+        var button=Button("Choice "+kind+" "+index+" "+name,parent,"",left,bottom,left+width,bottom+.062f,()=>Select(kind,index));button.image.color=color;
         choices.Add(button);selections.Add((button,kind,index));
         button.GetComponent<CharacterCreatorButtonMotion>().SetRestColor(color);
         var outline=button.gameObject.AddComponent<Outline>();outline.effectColor=gold;outline.effectDistance=new Vector2(3,-3);

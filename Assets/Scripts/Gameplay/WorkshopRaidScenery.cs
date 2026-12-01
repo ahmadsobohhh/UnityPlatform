@@ -75,11 +75,11 @@ namespace ImagineQuest.Gameplay
             key.color = new Color(.56f, .69f, 1);
             key.intensity = .75f;
             key.shadows = LightShadows.Soft;
-            view.GetComponent<Camera>().backgroundColor = new Color(.065f, .105f, .16f);
+            view.GetComponentInChildren<Camera>().backgroundColor = new Color(.065f, .105f, .16f);
             if (raidSky != null)
             {
                 RenderSettings.skybox = raidSky;
-                view.GetComponent<Camera>().clearFlags = CameraClearFlags.Skybox;
+                view.GetComponentInChildren<Camera>().clearFlags = CameraClearFlags.Skybox;
             }
             else Decor("Low moon", PrimitiveType.Sphere, new Vector3(-17, 13, -49), Vector3.one * 3.3f,
                 Glow(new Color(.6f, .76f, .85f), 1.2f));
