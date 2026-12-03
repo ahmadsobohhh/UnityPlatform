@@ -403,7 +403,8 @@ namespace ImagineQuest.Gameplay
             }
             if (key != null && key.hKey.wasPressedThisFrame && (modal == null || modal == repeatHintPanel))
             {
-                if (modal == repeatHintPanel) ShowModal(null);
+                // Both panels are null before the first hint; that means open, not close.
+                if (modal != null && modal == repeatHintPanel) ShowModal(null);
                 else RepeatBramHint();
                 return;
             }
