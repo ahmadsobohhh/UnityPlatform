@@ -168,9 +168,62 @@ namespace ImagineQuest.Gameplay
             StartCoroutine(ArriveAtForge());
         }
 
+        private readonly System.Collections.Generic.Dictionary<GameObject, string> bramGuideCopy =
+            new System.Collections.Generic.Dictionary<GameObject, string>();
+        private GameObject repeatHintPanel;
+        private TMP_Text repeatHintText;
+        private string lastBramClue;
+        private int lastBramClueContext = -1;
+
+        // Include the vault key: obtaining it changes the task without changing the route step.
+        private int BramHintContext => HudRouteStage() * 2 + (portalQuestMagicKey ? 1 : 0);
+
+        private string CurrentBramHint()
+        {
+            if (lastBramClueContext == BramHintContext && !string.IsNullOrEmpty(lastBramClue))
+                return lastBramClue;
+
+            GameObject guide = null;
+            switch (HudRouteStage())
+            {
+                case 0: guide = forgeIntroduction; break;
+                case 1: guide = bladeTrial.Complete ? null : portalQuestForgeAwake; break;
+                case 2: guide = bladeForged && !inRaid ? null : sealIntroduction; break;
+                case 4: guide = combatIntroduction; break;
+                case 5: guide = vaultIntroduction; break;
+                case 6: guide = portalQuestMagicKey ? null : vaultIntroduction; break;
+                case 7: guide = secondCombatIntroduction; break;
+                case 8: guide = relicIntroduction; break;
+            }
+            // Completed prerequisites must not replay instructions to earn a key again.
+            return guide != null && bramGuideCopy.TryGetValue(guide, out var copy)
+                ? copy : HudObjectiveText();
+        }
+
+        private void RepeatBramHint()
+        {
+            if (modal != null || returning || arrivingAtForge || portalQuestBusy || portalQuestHomeward ||
+                GameSettingsOverlay.BlocksInput || !Application.isFocused) return;
+            if (repeatHintPanel == null)
+            {
+                repeatHintPanel = RaidCard("Repeat hint", new Vector2(760, 360), out var card);
+                AddBramPortrait(card);
+                Label(card, "BRAM • CURRENT HINT", 192, 32, 536, 34, 23, Gold);
+                repeatHintText = Label(card, "", 192, 86, 536, 170, 23, Cream);
+                repeatHintText.textWrappingMode = TextWrappingModes.Normal;
+                repeatHintText.enableAutoSizing = true;
+                repeatHintText.fontSizeMax = 23;
+                repeatHintText.fontSizeMin = 15;
+                RaidButton(card, "Continue", 192, 286, 536, () => ShowModal(null));
+            }
+            repeatHintText.text = CurrentBramHint();
+            ShowModal(repeatHintPanel);
+        }
+
         private GameObject BuildBramGuide(string heading, string copy, string buttonText)
         {
             var overlay = RaidCard("Bram guide", new Vector2(760, 330), out var introduction);
+            bramGuideCopy[overlay] = copy;
             AddBramPortrait(introduction);
             Label(introduction, "BRAM • YOUR BLACKSMITH GUIDE", 192, 32, 536, 28, 17, Gold);
             Label(introduction, heading, 192, 72, 536, 44, 30, Cream);
@@ -348,10 +401,17 @@ namespace ImagineQuest.Gameplay
                 else if (key.digit2Key.wasPressedThisFrame) SubmitBladeAnswer(1);
                 else if (key.digit3Key.wasPressedThisFrame) SubmitBladeAnswer(2);
             }
+            if (key != null && key.hKey.wasPressedThisFrame && (modal == null || modal == repeatHintPanel))
+            {
+                if (modal == repeatHintPanel) ShowModal(null);
+                else RepeatBramHint();
+                return;
+            }
             if (modal != null) return;
             if (Cursor.lockState != CursorLockMode.Locked)
             {
-                if (Mouse.current?.leftButton.wasPressedThisFrame == true) ShowModal(null);
+                if (Mouse.current?.leftButton.wasPressedThisFrame == true &&
+                    (EventSystem.current == null || !EventSystem.current.IsPointerOverGameObject())) ShowModal(null);
                 return;
             }
 
@@ -762,6 +822,7 @@ namespace ImagineQuest.Gameplay
         {
             BuildHudCrosshair();
             BuildHudObjective();
+            RaidButton(hud, "Repeat hint [H]", HudMargin, HudMargin + HudObjectiveHeight + 12, 220, RepeatBramHint);
             BuildHudVitals();
             BuildHudPotionBelt();
             BuildHudSwordCard();
@@ -1317,6 +1378,8 @@ namespace ImagineQuest.Gameplay
         {
             if (hudClueText == null || string.IsNullOrEmpty(clue)) return;
             string line = clue.StartsWith("Bram:") ? clue.Substring(5).Trim().Trim('"') : clue;
+            lastBramClue = line;
+            lastBramClueContext = BramHintContext;
             if (hudClueTimer <= 0f) hudClueAge = 0f;
             if (hudClueText.text != line) hudClueText.text = line;
             hudClueTimer = HudClueHold;
