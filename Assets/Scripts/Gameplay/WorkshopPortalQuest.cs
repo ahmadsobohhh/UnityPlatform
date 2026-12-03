@@ -71,6 +71,9 @@ namespace ImagineQuest.Gameplay
             // The shared spot also moves the map marker; the facing returns students into the room.
             portalQuestForgeLesson = AddPortalQuestDoor("teach-forge", "Teaching portal", "TEACHING PORTAL",
                 PortalQuestForgeSpot, 90f, 1.1f, QuestPortal.Teal, QuestPortal.Azure, 25, 40, () => !inRaid);
+            // Stand the billboard clear of the wall torch/banner and the portal's upper stones.
+            // +X points into the forge; keep its existing height and camera-facing behaviour.
+            portalQuestForgeLesson.Sign.transform.position += Vector3.right * .9f;
             portalQuestForgeLesson.Lesson = PemdasLesson.OrderOfOperations();
             portalQuestForgeLesson.KeyLine = "The Forge Key wakes Bram's three stations.";
 
