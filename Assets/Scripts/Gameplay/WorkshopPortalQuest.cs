@@ -21,7 +21,7 @@ namespace ImagineQuest.Gameplay
 
         // Placements (feet on the floor; portal centres sit just above it). See BuildPortalQuest for the reasoning.
         // Properties, not static fields: the HUD route (another partial part) reads them in its own static initializer.
-        private static Vector3 PortalQuestForgeSpot => new Vector3(-2.55f, 0f, .9f);
+        private static Vector3 PortalQuestForgeSpot => new Vector3(-3.9f, 0f, -.35f);
         private static Vector3 PortalQuestMysterySpot => new Vector3(4f, 0f, -9.55f);
         private static Vector3 PortalQuestLessonSpot => new Vector3(5.6f, 0f, -28.45f);
         private static Vector3 PortalQuestMagicSpot => new Vector3(-6.3f, 0f, -28.45f);
@@ -66,11 +66,14 @@ namespace ImagineQuest.Gameplay
 
         private void BuildPortalQuest()
         {
-            // Forge: the open floor left of the aisle, between the spawn and the workbench, angled toward the
-            // spawn so the student spots its shimmer. Clear of the bench (x < -3.3, z > 1.8), the anvil (x ≈ 2.95)
-            // and the hearth (x ±1.2, z > 2.1); about 5.4 m from the spawn, so one step forward wakes it.
+            // Forge: beside the left wall, facing into the room. Keep the ring south of the
+            // workbench (z > 1.8) so its approach and question prompt stay clear.
+            // The shared spot also moves the map marker; the facing returns students into the room.
             portalQuestForgeLesson = AddPortalQuestDoor("teach-forge", "Teaching portal", "TEACHING PORTAL",
-                PortalQuestForgeSpot, 150f, 1.1f, QuestPortal.Teal, QuestPortal.Azure, 25, 40, () => !inRaid);
+                PortalQuestForgeSpot, 90f, 1.1f, QuestPortal.Teal, QuestPortal.Azure, 25, 40, () => !inRaid);
+            // Stand the billboard clear of the wall torch/banner and the portal's upper stones.
+            // +X points into the forge; keep its existing height and camera-facing behaviour.
+            portalQuestForgeLesson.Sign.transform.position += Vector3.right * .9f;
             portalQuestForgeLesson.Lesson = PemdasLesson.OrderOfOperations();
             portalQuestForgeLesson.KeyLine = "The Forge Key wakes Bram's three stations.";
 
