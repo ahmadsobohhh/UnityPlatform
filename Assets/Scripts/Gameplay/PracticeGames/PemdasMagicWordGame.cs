@@ -89,6 +89,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
         private RectTransform wordRow, questionArea;
         private int current = -1, firstTry, mistakes, answered;
         private bool currentMissed, currentDone, rootGlyph;
+        private bool HasAllLetters => answered > 0 && answered == puzzle.questions.Count;
 
         public override string GameId => Id;
         protected override Vector2 CardSize => new Vector2(1320f, 900f);
@@ -112,35 +113,43 @@ namespace ImagineQuest.Gameplay.PracticeGames
             puzzle = pendingPuzzle ?? MagicWordPuzzle.Default();
             if (TitleText != null) TitleText.text = Title;
             rootGlyph = PemdasExpression.FontHasRoot(Font);
-            Validate();
+            if (!PrepareQuestions())
+            {
+                PracticeUi.Text("Puzzle error", Card, "This puzzle needs a correction. Please return and tell your teacher.",
+                    40f, 180f, CardSize.x - 80f, 80f, 24f, PracticeUi.Rose, Font);
+                return;
+            }
             BuildTray();
             BuildQuestionArea();
             BuildFooter();
             ShowQuestion(0, false);
         }
 
-        private void Validate()
+        private bool PrepareQuestions()
         {
+            if (string.IsNullOrWhiteSpace(puzzle.word) || puzzle.questions == null ||
+                puzzle.word.Length != puzzle.questions.Count) return false;
+
             string word = puzzle.word.ToUpperInvariant();
             string letters = (puzzle.letters ?? "").ToUpperInvariant();
             char[] a = word.ToCharArray(), b = letters.ToCharArray();
             Array.Sort(a); Array.Sort(b);
-            if (new string(a) != new string(b) || letters.Length != puzzle.questions.Count)
+            if (new string(a) != new string(b))
             {
                 Debug.LogWarning("[MagicWord] 'letters' must be a scramble of the word with one letter per question; using the word itself.");
                 letters = word;
-                while (letters.Length < puzzle.questions.Count) letters += "?";
             }
             puzzle.letters = letters;
             foreach (var question in puzzle.questions)
             {
-                int found = -1;
-                if (question != null && question.options != null &&
-                    PemdasExpression.TryEvaluateInteger(question.expression, out int answer, out _, rootGlyph))
-                    found = Array.IndexOf(question.options, answer);
-                if (found < 0) Debug.LogWarning("[MagicWord] No option matches '" + question?.expression + "'.");
+                if (question?.options == null || question.options.Length > optionButtons.Length ||
+                    !PemdasExpression.TryEvaluateInteger(question.expression, out int answer, out _, rootGlyph))
+                    return false;
+                int found = Array.IndexOf(question.options, answer);
+                if (found < 0 || found != Array.LastIndexOf(question.options, answer)) return false;
                 correctIndex.Add(found);
             }
+            return true;
         }
 
         private void BuildTray()
@@ -191,10 +200,13 @@ namespace ImagineQuest.Gameplay.PracticeGames
             PracticeUi.Text("Word label", wordRow, "Magic word:", 0f, 0f, 210f, 64f, 28f, PracticeUi.Gold, Font);
             wordInput = PracticeUi.Input("Word input", wordRow, "Type the magic word", 220f, 0f, 650f, 64f, Font, 32f,
                 TMP_InputField.ContentType.Standard, 24);
+            wordInput.interactable = false;
             wordInput.onSubmit.AddListener(_ => ConfirmWord());
             confirmButton = PracticeUi.Button("Confirm word", wordRow, "Confirm", 890f, 0f, 230f, 64f, Font, ConfirmWord,
                 PracticeUi.AccentFill, 28f);
-            clue = PracticeUi.Text("Clue", Card, "", 40f, 784f, CardSize.x - 80f, 80f, 22f, PracticeUi.Muted, Font);
+            confirmButton.interactable = false;
+            clue = PracticeUi.Text("Clue", Card, "Collect every letter to unlock the word entry.",
+                40f, 784f, CardSize.x - 80f, 80f, 22f, PracticeUi.Muted, Font);
         }
 
         protected override void OnOpened()
@@ -243,7 +255,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
             var question = puzzle.questions[current];
             int correct = correctIndex[current];
             string solution = string.IsNullOrEmpty(question.solution) ? "" : Glyphs(question.solution);
-            if (choice == correct || correct < 0)
+            if (choice == correct)
             {
                 currentDone = true;
                 answered++;
@@ -255,11 +267,24 @@ namespace ImagineQuest.Gameplay.PracticeGames
                 tray[current].color = PracticeUi.Gold;
                 trayBoxes[current].GetComponent<Image>().color = new Color(.17f, .36f, .31f, 1f);
                 StartCoroutine(PracticeUi.Pop(trayBoxes[current]));
-                SetFeedback("Correct! You collected the letter " + letter + ".\n" + solution, PracticeUi.Teal);
-                bool last = current >= puzzle.questions.Count - 1;
-                PracticeUi.ButtonLabel(nextButton).text = last ? "Find the word" : "Next question";
-                nextButton.gameObject.SetActive(true);
-                Select(nextButton.gameObject);
+                string answerFeedback = "Correct! You collected the letter " + letter + ".\n" + solution;
+                if (HasAllLetters)
+                {
+                    counter.text = "All letters collected!";
+                    expression.text = "? ? ?";
+                    foreach (var option in optionButtons) option.gameObject.SetActive(false);
+                    wordInput.interactable = true;
+                    confirmButton.interactable = true;
+                    clue.text = puzzle.clue ?? "";
+                    SetFeedback(answerFeedback + "\nUnscramble the letters and enter the magic word.", PracticeUi.Teal);
+                    Select(wordInput.gameObject);
+                }
+                else
+                {
+                    SetFeedback(answerFeedback, PracticeUi.Teal);
+                    nextButton.gameObject.SetActive(true);
+                    Select(nextButton.gameObject);
+                }
                 return;
             }
             mistakes++;
@@ -274,20 +299,13 @@ namespace ImagineQuest.Gameplay.PracticeGames
 
         private void NextQuestion()
         {
-            if (!IsOpen || !currentDone || IsCompleted) return;
-            if (current < puzzle.questions.Count - 1) { ShowQuestion(current + 1); return; }
-            nextButton.gameObject.SetActive(false);
-            counter.text = "All letters collected!";
-            expression.text = "? ? ?";
-            foreach (var option in optionButtons) option.gameObject.SetActive(false);
-            SetFeedback("You found every letter. Unscramble them and type the magic word below.", PracticeUi.Teal);
-            clue.text = puzzle.clue ?? "";
-            Select(wordInput.gameObject);
+            if (!IsOpen || !currentDone || IsCompleted || HasAllLetters || InputBlocked) return;
+            ShowQuestion(current + 1);
         }
 
         private void ConfirmWord()
         {
-            if (!IsOpen || InputBlocked) return;
+            if (!IsOpen || InputBlocked || !HasAllLetters) return;
             if (IsCompleted) { Finish(true); return; }
             string typed = PracticeUi.Normalize(wordInput.text);
             if (typed.Length == 0)
@@ -319,10 +337,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
             }
             mistakes++;
             StartCoroutine(PracticeUi.Shake(wordRow));
-            bool allLetters = answered >= puzzle.questions.Count;
-            SetFeedback(allLetters ? "Not yet! Try putting the collected letters in a different order."
-                : "Not yet! Answer more questions to collect more letters, or try another guess.", PracticeUi.Rose);
-            if (allLetters) clue.text = puzzle.clue ?? "";
+            SetFeedback("Not yet! Try putting the collected letters in a different order.", PracticeUi.Rose);
             Select(wordInput.gameObject);
         }
 
@@ -339,7 +354,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
 
         protected override PracticeGameResult CreateResult(bool completed)
         {
-            return new PracticeGameResult(Id, firstTry, puzzle != null ? puzzle.questions.Count : 0, mistakes, completed && IsCompleted);
+            return new PracticeGameResult(Id, firstTry, puzzle?.questions?.Count ?? 0, mistakes, completed && IsCompleted);
         }
     }
 }

@@ -88,21 +88,7 @@ public sealed class StudentLocalProgressTests
     [UnityTest]
     public IEnumerator CinderQuayCompletionPublishesRewardsBeforeReturningToShip()
     {
-        Assert.AreEqual("1", Environment.GetEnvironmentVariable("IMAGINEQUEST_OFFLINE_TESTS"));
-        QuestSession.Instance?.Clear();
-        status = StudentStatusService.GetOrCreate();
-        directory = Path.Combine(Application.temporaryCachePath, "LocalProgressTests-" + Guid.NewGuid().ToString("N"));
-        Profile("local-guest");
-        new LocalStudentStatusStore(directory).AdjustHearts("local-guest", "teacher", -3, "Classroom standing", out _);
-        status.Reconnect();
-        yield return SceneManager.LoadSceneAsync("BlacksmithRoom");
-        yield return null;
-        room = UnityEngine.Object.FindFirstObjectByType<BlacksmithRoomBootstrap>();
-        yield return new WaitForSecondsRealtime(2.45f);
-        Call("StartRaid");
-        typeof(BlacksmithRoomBootstrap).GetField("cryptGoldEarned", Private).SetValue(room, 197);
-        typeof(BlacksmithRoomBootstrap).GetField("cryptXpEarned", Private).SetValue(room, 250);
-        typeof(BlacksmithRoomBootstrap).GetField("cryptRelicClaimed", Private).SetValue(room, true);
+        yield return SetUpCompletedRaid(47);
         Call("ShowRaidResult", true);
         Assert.AreEqual(250, status.Snapshot.Xp);
         Assert.AreEqual(197, status.Snapshot.Gold);
@@ -127,12 +113,69 @@ public sealed class StudentLocalProgressTests
         Assert.AreEqual(47, status.Snapshot.Hearts);
     }
 
+    [UnityTest]
+    public IEnumerator ZeroHeartsShowsQuestCompletionAndAllowsReturnWithoutRewards()
+    {
+        yield return SetUpCompletedRaid(0);
+        Call("ShowRaidResult", true);
+
+        var title = (TMP_Text)typeof(BlacksmithRoomBootstrap).GetField("raidResultTitle", Private).GetValue(room);
+        var message = (TMP_Text)typeof(BlacksmithRoomBootstrap).GetField("raidResultStatus", Private).GetValue(room);
+        string messageText = message.text;
+        Assert.That(title.text, Does.Contain("Quest complete"));
+        Assert.That(messageText, Does.Contain("paused").And.Contain("teacher restores your Hearts"));
+        Canvas.ForceUpdateCanvases();
+        message.ForceMeshUpdate();
+        Assert.IsFalse(message.isTextOverflowing, "The complete reward message must fit on screen.");
+
+        Call("PortalQuestResultButton");
+        Call("PortalQuestGoHome");
+        GameObject journal = null;
+        float deadline = Time.realtimeSinceStartup + 22;
+        while (Time.realtimeSinceStartup < deadline)
+        {
+            if (SceneManager.GetActiveScene().name == "QuestArena")
+                journal = GameObject.Find("Navigator Journal");
+            if (journal != null) break;
+            yield return null;
+        }
+        Assert.IsNotNull(journal, "The return portal should lead to Captain Esme's greeting.");
+        var greeting = journal.transform.Find("Journal Card/Journal Copy").GetComponent<TMP_Text>().text;
+        Assert.That(greeting, Does.Contain("completed").And.Contain(messageText).And.Not.Contain("+250 XP").And.Not.Contain("+197 gold"));
+        var saved = new LocalStudentStatusStore(directory).Load("local-guest");
+        Assert.AreEqual(0, saved.hearts);
+        Assert.AreEqual(0, saved.xp);
+        Assert.AreEqual(0, saved.gold);
+        Assert.AreEqual(0, saved.crystals);
+        Assert.IsEmpty(saved.receipts.FindAll(receipt => receipt.StartsWith("reward/cinder-quay/", StringComparison.Ordinal)));
+    }
+
+    private IEnumerator SetUpCompletedRaid(int hearts)
+    {
+        Assert.AreEqual("1", Environment.GetEnvironmentVariable("IMAGINEQUEST_OFFLINE_TESTS"));
+        QuestSession.Instance?.Clear();
+        status = StudentStatusService.GetOrCreate();
+        directory = Path.Combine(Application.temporaryCachePath, "LocalProgressTests-" + Guid.NewGuid().ToString("N"));
+        Profile("local-guest");
+        new LocalStudentStatusStore(directory).AdjustHearts("local-guest", "teacher", hearts - 50, "Classroom standing", out _);
+        status.Reconnect();
+        yield return SceneManager.LoadSceneAsync("BlacksmithRoom");
+        yield return null;
+        room = UnityEngine.Object.FindFirstObjectByType<BlacksmithRoomBootstrap>();
+        yield return new WaitForSecondsRealtime(2.45f);
+        Call("StartRaid");
+        typeof(BlacksmithRoomBootstrap).GetField("cryptGoldEarned", Private).SetValue(room, 197);
+        typeof(BlacksmithRoomBootstrap).GetField("cryptXpEarned", Private).SetValue(room, 250);
+        typeof(BlacksmithRoomBootstrap).GetField("cryptRelicClaimed", Private).SetValue(room, true);
+    }
+
     [UnityTearDown]
     public IEnumerator TearDown()
     {
         if (room != null) UnityEngine.Object.Destroy(room.gameObject);
         if (status != null) UnityEngine.Object.Destroy(status.gameObject);
         if (QuestSession.Instance != null) QuestSession.Instance.Clear();
+        QuestPortalHandoff.ConsumeReturn();
         yield return null;
         if (checkpoint != null && File.Exists(checkpoint)) File.Delete(checkpoint);
         if (directory != null && Directory.Exists(directory))

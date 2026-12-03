@@ -97,7 +97,6 @@ namespace ImagineQuest.Gameplay.PracticeGames
         {
             public MysteryPhraseCell Data;
             public int Answer;
-            public bool Valid;
             public RectTransform Rect;
             public Image Background;
             public TMP_InputField Input;
@@ -127,6 +126,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
         private RectTransform phraseRow;
         private bool rootGlyph;
         private int firstTry, mistakes;
+        private bool AllCellsSolved => cells.Count > 0 && cells.TrueForAll(cell => cell.Solved);
 
         public override string GameId => Id;
         protected override Vector2 CardSize => new Vector2(1720f, 990f + Mathf.Max(0, Rows - 4) * 144f);
@@ -163,30 +163,36 @@ namespace ImagineQuest.Gameplay.PracticeGames
             puzzle = pendingPuzzle ?? MysteryPhrasePuzzle.TeacherWorksheet();
             if (TitleText != null) TitleText.text = Title;
             rootGlyph = PemdasExpression.FontHasRoot(Font);
-            PrepareCells();
+            if (!PrepareCells())
+            {
+                PracticeUi.Text("Puzzle error", Card, "This worksheet needs a correction. Please return and tell your teacher.",
+                    40f, 172f, CardSize.x - 80f, 80f, 24f, PracticeUi.Rose, Font);
+                return;
+            }
             BuildSlots();
             BuildGrid();
             BuildFooter();
             foreach (var cell in cells)
-                if (cell.Data.given && cell.Valid) Solve(cell, false);
-            SetFeedback("Start with any expression. Type your answer and press Enter (or Check).", PracticeUi.Muted);
+                if (cell.Data.given) Solve(cell, false);
+            SetFeedback("Solve every expression to unlock the phrase. Type an answer and press Enter or Check.", PracticeUi.Muted);
         }
 
         protected override void OnOpened()
         {
-            FocusNext(-1);
+            if (phraseInput != null) FocusNext(-1);
         }
 
-        private void PrepareCells()
+        private bool PrepareCells()
         {
+            if (string.IsNullOrWhiteSpace(puzzle.phrase) || puzzle.cells == null) return false;
             foreach (var data in puzzle.cells)
             {
-                if (data == null) continue;
+                if (data == null) return false;
                 var view = new CellView { Data = data };
-                view.Valid = PemdasExpression.TryEvaluateInteger(data.expression, out view.Answer, out _, rootGlyph);
-                if (!view.Valid) Debug.LogWarning("[MysteryPhrase] Cell '" + data.expression + "' is not a whole-number expression and was skipped.");
-                else cells.Add(view);
+                if (!PemdasExpression.TryEvaluateInteger(data.expression, out view.Answer, out _, rootGlyph)) return false;
+                cells.Add(view);
             }
+            if (TotalQuestions() == 0) return false;
             // Match each phrase position to an unused cell with the same letter (case-insensitive).
             var used = new bool[cells.Count];
             for (int p = 0; p < puzzle.phrase.Length; p++)
@@ -210,6 +216,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
                     Debug.LogWarning("[MysteryPhrase] Cells '" + other + "' and '" + cell.Data.expression + "' share the code " + cell.Answer + ".");
                 else seen[cell.Answer] = cell.Data.expression;
             }
+            return true;
         }
 
         private void BuildSlots()
@@ -286,14 +293,16 @@ namespace ImagineQuest.Gameplay.PracticeGames
             PracticeUi.Text("Phrase label", phraseRow, "Mystery phrase:", 0f, 0f, 250f, 60f, 26f, PracticeUi.Gold, Font);
             phraseInput = PracticeUi.Input("Phrase input", phraseRow, "Type the decoded phrase here", 260f, 0f, 900f, 60f, Font, 28f,
                 TMP_InputField.ContentType.Standard, 60);
+            phraseInput.interactable = false;
             phraseInput.onSubmit.AddListener(_ => ConfirmPhrase());
             confirmButton = PracticeUi.Button("Confirm phrase", phraseRow, "Confirm", 1180f, 0f, 220f, 60f, Font, ConfirmPhrase,
                 PracticeUi.AccentFill, 26f);
+            confirmButton.interactable = false;
         }
 
         private void Update()
         {
-            if (!IsOpen || InputBlocked) return;
+            if (!IsOpen || InputBlocked || phraseInput == null) return;
             var keys = Keyboard.current;
             // Tab hops to the next unsolved cell, like a worksheet.
             if (keys != null && keys.tabKey.wasPressedThisFrame && !IsCompleted)
@@ -320,8 +329,10 @@ namespace ImagineQuest.Gameplay.PracticeGames
             {
                 if (cell.Attempts == 1) firstTry++;
                 Solve(cell, true);
-                if (cells.TrueForAll(c => c.Solved))
+                if (AllCellsSolved)
                 {
+                    phraseInput.interactable = true;
+                    confirmButton.interactable = true;
                     SetFeedback("Every letter is in place! Read the phrase, type it below and press Confirm.", PracticeUi.Teal);
                     Select(phraseInput.gameObject);
                 }
@@ -415,7 +426,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
 
         private void ConfirmPhrase()
         {
-            if (!IsOpen || InputBlocked) return;
+            if (!IsOpen || InputBlocked || !AllCellsSolved) return;
             if (IsCompleted) { Finish(true); return; }
             string typed = PracticeUi.Normalize(phraseInput.text);
             if (typed.Length == 0)
@@ -440,10 +451,7 @@ namespace ImagineQuest.Gameplay.PracticeGames
             }
             mistakes++;
             StartCoroutine(PracticeUi.Shake(phraseRow));
-            int open = cells.FindAll(c => !c.Solved).Count;
-            SetFeedback(open > 0
-                ? "Not yet! Solve more expressions to reveal more letters (" + open + " left), then try again."
-                : "Almost! Read the letters in the slots from left to right, with the gaps as spaces.", PracticeUi.Rose);
+            SetFeedback("Almost! Read the letters in the slots from left to right, with the gaps as spaces.", PracticeUi.Rose);
             Select(phraseInput.gameObject);
         }
 

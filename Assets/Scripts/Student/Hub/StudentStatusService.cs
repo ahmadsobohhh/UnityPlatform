@@ -10,6 +10,13 @@ using UnityEngine;
 
 namespace ImagineQuest.Student
 {
+    internal enum CinderQuayRewardResult
+    {
+        Saved,
+        PausedForHearts,
+        Failed
+    }
+
     public sealed class StudentStatusSnapshot
     {
         public long Xp { get; }
@@ -302,20 +309,20 @@ namespace ImagineQuest.Student
             catch (Exception) { Connection = "Local progress could not be saved. Your previous save is preserved."; Changed?.Invoke(); }
         }
 
-        public bool RecordCinderQuayCompletion(string owner, string runId, int xp, int gold)
+        internal CinderQuayRewardResult RecordCinderQuayCompletion(string owner, string runId, int xp, int gold)
         {
             if (!IsLocal || StudentCloudConfig.Enabled)
             {
                 Connection = "Cinder Quay rewards require local progress mode.";
                 Changed?.Invoke();
-                return false;
+                return CinderQuayRewardResult.Failed;
             }
             RefreshLocalAccount();
             if (owner != UserId || string.IsNullOrWhiteSpace(runId))
             {
                 Connection = "Sign in as the student who started this quest to save its rewards.";
                 Changed?.Invoke();
-                return false;
+                return CinderQuayRewardResult.Failed;
             }
             try
             {
@@ -326,13 +333,13 @@ namespace ImagineQuest.Student
                 var saved = localStore.Award(owner, new[] { reward }, out long awarded);
                 SessionXp += awarded;
                 PublishLocal(saved);
-                return true;
+                return saved.hearts == 0 ? CinderQuayRewardResult.PausedForHearts : CinderQuayRewardResult.Saved;
             }
             catch (Exception)
             {
-                Connection = "Rewards could not be saved. Select Back to the ship to retry.";
+                Connection = "Rewards could not be saved. Try returning to the ship again.";
                 Changed?.Invoke();
-                return false;
+                return CinderQuayRewardResult.Failed;
             }
         }
 

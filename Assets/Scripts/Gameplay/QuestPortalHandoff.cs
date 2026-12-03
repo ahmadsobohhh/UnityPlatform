@@ -7,6 +7,8 @@ namespace ImagineQuest.Gameplay
     /// </summary>
     public static class QuestPortalHandoff
     {
+        internal const string RewardsPausedMessage = "Rewards are paused until your teacher restores your Hearts.";
+
         /// <summary>Set by a quest world right before it loads the ship through its return portal.</summary>
         public static bool ReturningFromQuest { get; private set; }
 
@@ -16,17 +18,19 @@ namespace ImagineQuest.Gameplay
         public static string QuestTitle { get; private set; } = "";
         public static int XpEarned { get; private set; }
         public static int GoldEarned { get; private set; }
+        public static bool RewardsPausedForHearts { get; private set; }
 
         /// <summary>Set by the ship right before it loads a quest world through the departure portal.</summary>
         public static bool ArrivingThroughPortal { get; private set; }
 
-        public static void MarkReturning(string questTitle, bool completed, int xp, int gold)
+        public static void MarkReturning(string questTitle, bool completed, int xp, int gold, bool rewardsPausedForHearts = false)
         {
             ReturningFromQuest = true;
             QuestCompleted = completed;
             QuestTitle = questTitle ?? "";
             XpEarned = xp;
             GoldEarned = gold;
+            RewardsPausedForHearts = rewardsPausedForHearts;
         }
 
         public static void MarkDeparting() => ArrivingThroughPortal = true;

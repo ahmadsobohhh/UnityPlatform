@@ -149,7 +149,6 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: GameRuntime::ImagineQuest.Gameplay.CelestialClockQuestBootstrap
   arenaOnly: 0
-  dummyQuestVideoUrl: https://www.youtube.com/watch?v=zQ8caaUxIvY
   colonialShipPrefab: {fileID: 1183078024404704, guid: 1b78331b52629c7479714da987b1a28b, type: 3}
   pirateCaptainPrefab: {fileID: 6847493923143034935, guid: ffe3ad23be052d84c83952a08a0f52c7, type: 3}
   piratePlayerPrefabs:

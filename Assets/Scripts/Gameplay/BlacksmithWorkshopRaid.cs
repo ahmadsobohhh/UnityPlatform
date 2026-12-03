@@ -1,4 +1,5 @@
 using System.Collections;
+using ImagineQuest.Student;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -136,7 +137,7 @@ namespace ImagineQuest.Gameplay
 
             BuildHudPauseCard();
 
-            raidResult = RaidCard("Raid outcome", new Vector2(530, 284), out var result);
+            raidResult = RaidCard("Raid outcome", new Vector2(530, 308), out var result);
             raidResultTitle = Label(result, "", 32, 29, 466, 55, 34, Cream);
             if (raidHeadingFont != null) raidResultTitle.font = raidHeadingFont;
             raidResultText = Label(result, "", 32, 88, 466, 52, 20, Gold);
@@ -145,7 +146,8 @@ namespace ImagineQuest.Gameplay
             raidResultText.fontSizeMin = 13;
             raidRetry = RaidButton(result, "Fight again", 32, 146, 466, RetryRaid);
             raidReturn = RaidButton(result, "Back to the ship", 32, 208, 466, PortalQuestResultButton);
-            raidResultStatus = Label(result, "", 32, 257, 466, 22, 16, Gold);
+            raidResultStatus = Label(result, "", 32, 258, 466, 38, 16, Gold);
+            FitQuestionText(raidResultStatus, 14f);
             BuildRaidDeparture();
             BuildPortalQuestInterface();
 
@@ -263,7 +265,7 @@ namespace ImagineQuest.Gameplay
                 return;
             }
 
-            if (cryptRelicClaimed && !SaveRaidRewards())
+            if (!PrepareRaidReturn())
             {
                 (modal == raidResult ? raidResultStatus : raidPauseStatus).text =
                     raidStudentStatus.Connection;
@@ -548,11 +550,17 @@ namespace ImagineQuest.Gameplay
 
         private void ShowRaidResult(bool won)
         {
-            if (won)
-                raidResultStatus.text = SaveRaidRewards() ? "Rewards saved" :
-                    raidStudentStatus.Connection;
+            var rewards = won ? SaveRaidRewards() : CinderQuayRewardResult.Failed;
+            raidResultStatus.text = !won ? "" : rewards switch
+            {
+                CinderQuayRewardResult.Saved => "Rewards saved",
+                CinderQuayRewardResult.PausedForHearts => QuestPortalHandoff.RewardsPausedMessage,
+                _ => raidStudentStatus.Connection
+            };
             raidResultTitle.text = won ? "Quest complete! Tidekeeper recovered." : "The crypt claims another.";
-            raidResultText.text = $"{bladeTrial.BladeName}   /   {cryptGoldEarned} gold   •   {cryptXpEarned} XP";
+            raidResultText.text = bladeTrial.BladeName;
+            if (!won || rewards == CinderQuayRewardResult.Saved)
+                raidResultText.text += $"   /   {cryptGoldEarned} gold   •   {cryptXpEarned} XP";
             bool checkpoint = !won && HudCheckpointAvailable;
             if (checkpoint) raidResultText.text += "\nCheckpoint reached: respawn at the seal vault with full health.";
             raidRetry.GetComponentInChildren<TMP_Text>().text = checkpoint ? "Respawn at checkpoint" : "Fight again";
@@ -563,11 +571,23 @@ namespace ImagineQuest.Gameplay
             ShowModal(raidResult);
         }
 
-        private bool SaveRaidRewards()
+        private CinderQuayRewardResult SaveRaidRewards()
         {
-            if (raidRewardsSaved) return true;
-            raidRewardsSaved = raidStudentStatus.RecordCinderQuayCompletion(raidRewardOwner, raidRewardRunId, cryptXpEarned, cryptGoldEarned);
-            return raidRewardsSaved;
+            if (raidRewardsSaved) return CinderQuayRewardResult.Saved;
+            var result = raidStudentStatus.RecordCinderQuayCompletion(raidRewardOwner, raidRewardRunId, cryptXpEarned, cryptGoldEarned);
+            raidRewardsSaved = result == CinderQuayRewardResult.Saved;
+            return result;
+        }
+
+        private bool PrepareRaidReturn()
+        {
+            if (!cryptRelicClaimed) return true;
+            var result = SaveRaidRewards();
+            if (result == CinderQuayRewardResult.Failed) return false;
+            bool paid = result == CinderQuayRewardResult.Saved;
+            QuestPortalHandoff.MarkReturning(PortalQuestTitle, true, paid ? cryptXpEarned : 0, paid ? cryptGoldEarned : 0,
+                rewardsPausedForHearts: result == CinderQuayRewardResult.PausedForHearts);
+            return true;
         }
 
         private void RetryRaid()

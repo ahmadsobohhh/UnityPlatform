@@ -35,7 +35,6 @@ namespace ImagineQuest.Gameplay
 
         [Header("Ship hub")]
         [SerializeField] private bool arenaOnly;
-        [SerializeField] private string dummyQuestVideoUrl = "https://www.youtube.com/watch?v=zQ8caaUxIvY";
         private Transform questChart;
         private GameObject questChartMarker;
 
@@ -87,6 +86,7 @@ namespace ImagineQuest.Gameplay
         private TMP_Text interactionText;
         private TMP_Text journalText;
         private TMP_Text journalTitleText;
+        private TMP_Text journalCloseLabel;
         private GameObject briefingPanel;
         private TMP_Text briefingSpeakerText;
         private TMP_Text briefingBodyText;
@@ -112,6 +112,7 @@ namespace ImagineQuest.Gameplay
         private bool briefingVisible;
         private bool lessonVisible;
         private bool journalVisible;
+        private bool returnToChartFromBriefing;
         private bool pauseVisible;
         private bool questComplete;
         private int briefingIndex;
@@ -221,8 +222,11 @@ namespace ImagineQuest.Gameplay
                 var rewards = new List<string>();
                 if (QuestPortalHandoff.XpEarned > 0) rewards.Add("+" + QuestPortalHandoff.XpEarned + " XP");
                 if (QuestPortalHandoff.GoldEarned > 0) rewards.Add("+" + QuestPortalHandoff.GoldEarned + " gold");
+                string rewardSummary = QuestPortalHandoff.RewardsPausedForHearts
+                    ? QuestPortalHandoff.RewardsPausedMessage
+                    : rewards.Count > 0 ? "<color=#FFD27A><b>" + string.Join("   •   ", rewards) + "</b></color>" : "";
                 body = "Welcome back aboard, navigator!\n\nYou completed <b>" + quest + "</b>. Splendid work out there." +
-                       (rewards.Count > 0 ? "\n\n<color=#FFD27A><b>" + string.Join("   •   ", rewards) + "</b></color>" : string.Empty) +
+                       (rewardSummary.Length > 0 ? "\n\n" + rewardSummary : "") +
                        "\n\nThe Aurora sails on to the next adventure! Visit the chart table when you're ready for another quest.";
                 ProceduralSfxHost.Play(Sfx.Fanfare);
             }
@@ -1541,9 +1545,9 @@ namespace ImagineQuest.Gameplay
             var demoPlay = CreateButton("Play Cinder Quay", quay.transform, "ENTER THE FORGE", top, top,
                 new Vector2(-144f, -106f), new Vector2(264f, 50f), new Color(.40f, .25f, .075f));
             demoPlay.onClick.AddListener(() => LaunchCinderQuay(demoPlay));
-            var preview = CreateButton("Watch chart preview", quay.transform, "WATCH PREVIEW", top, top,
+            var briefing = CreateButton("Read Cinder Quay briefing", quay.transform, "QUEST BRIEFING", top, top,
                 new Vector2(144f, -106f), new Vector2(264f, 50f), ArenaLeather);
-            preview.onClick.AddListener(PlayDummyQuest);
+            briefing.onClick.AddListener(ShowCinderQuayBriefing);
 
             var workshop = CreateButton("Play assigned workshop", card.transform, "THE AURORA'S REPAIR  /  ASSIGNED WORKSHOP",
                 top, top, new Vector2(0f, -294f), new Vector2(624f, 62f), ArenaLeather);
@@ -1625,13 +1629,13 @@ namespace ImagineQuest.Gameplay
             }
         }
 
-        private void PlayDummyQuest()
+        private void ShowCinderQuayBriefing()
         {
-            if (videoVisible || questChart == null) return;
-            CloseJournal();
-            // Reuse the existing world-space projection, anchored to the actual chart.
-            PlayQuestVideo(string.IsNullOrWhiteSpace(dummyQuestVideoUrl) ? openingVideoUrl : dummyQuestVideoUrl,
-                EnableDeckInput, EnableDeckInput, questChart.position + Vector3.up * 1.1f);
+            OpenArenaPanel("CINDER QUAY BRIEFING",
+                "<color=#FFD27A><b>Destination</b></color>\nStart at Bram's forge on Cinder Quay. The Tide Crypt lies below.\n\n" +
+                "<color=#FFD27A><b>Your mission</b></color>\nSolve the forge and portal math, craft a blade, and recover Tidekeeper from the Crypt Warden.\n\n" +
+                "<color=#FFD27A><b>Why it matters</b></color>\nBring Tidekeeper back to Captain Esme so the Aurora can continue its voyage.",
+                fromQuestChart: true);
         }
 
         private void OpenQuestPicker()
@@ -1716,6 +1720,7 @@ namespace ImagineQuest.Gameplay
             journalText.textWrappingMode = TextWrappingModes.Normal;
             var close = CreateButton("Close Journal", card.transform, arenaOnly ? "RETURN TO SHIP" : "CLOSE JOURNAL", new Vector2(0.5f, 0f), new Vector2(0.5f, 0f),
                 new Vector2(0f, 42f), new Vector2(320f, 52f), ArenaLeather);
+            journalCloseLabel = close.GetComponentInChildren<TMP_Text>();
             close.onClick.AddListener(CloseJournal);
             close.GetComponent<RectTransform>().anchoredPosition = new Vector2(-180, 42);
             var recap = CreateButton("Open personal recap", card.transform, "PERSONAL RECAP", new Vector2(.5f, 0), new Vector2(.5f, 0),
@@ -1894,11 +1899,14 @@ namespace ImagineQuest.Gameplay
             }
         }
 
-        private void OpenArenaPanel(string title, string body)
+        private void OpenArenaPanel(string title, string body, bool fromQuestChart = false)
         {
             journalVisible = true;
+            returnToChartFromBriefing = fromQuestChart;
+            if (questPickerPanel != null) questPickerPanel.SetActive(false);
             journalTitleText.text = title;
             journalText.text = body;
+            journalCloseLabel.text = fromQuestChart ? "BACK TO CHART" : arenaOnly ? "RETURN TO SHIP" : "CLOSE JOURNAL";
             journalPanel.SetActive(true);
             playerController.SetInputEnabled(false);
             UnlockCursor();
@@ -2047,16 +2055,13 @@ namespace ImagineQuest.Gameplay
 
             if (arenaOnly)
             {
-                OpenArenaPanel("SHIP GUIDE", "Hold Alt to reveal gold quest items and blue ship/crew interactions. Visit the chart table to play the dummy quest or see your teacher's selected quest.\n\nWASD — walk\nShift — sprint\nSpace — jump (release early for a short hop)\nMouse — orbit\nMouse wheel — zoom\nAlt — reveal interactions\nE — interact\nEsc — menu");
+                OpenArenaPanel("SHIP GUIDE", "Visit the chart table to read the quest briefing or choose a quest.\n\n" +
+                    "WASD or arrow keys — walk\nShift — sprint\nSpace — interact within reach or jump\nE — interact\n" +
+                    "Mouse — orbit\nMouse wheel — zoom\nAlt — reveal interactions\nEsc — menu");
                 return;
             }
 
-            journalVisible = true;
-            journalPanel.SetActive(true);
-            journalTitleText.text = "NAVIGATOR'S JOURNAL";
-            journalText.text = BuildJournalText();
-            playerController.SetInputEnabled(false);
-            UnlockCursor();
+            OpenArenaPanel("NAVIGATOR'S JOURNAL", BuildJournalText());
         }
 
         private void OpenJournalFromLesson()
@@ -2081,7 +2086,7 @@ namespace ImagineQuest.Gameplay
                 var status = station.IsComplete ? "RESTORED" : station.IsLocked ? "SLEEPING" : "WAITING";
                 text += "• " + station.ShortLabel + " — <b>" + status + "</b>\n";
             }
-            text += "\n<color=#B8D5F0>Controls: WASD move, Shift sprint, Space jump, mouse orbit, wheel zoom, E interact, J journal, Esc menu.</color>";
+            text += "\n<color=#B8D5F0>WASD or arrows move, Shift sprints, Space interacts within reach or jumps, E interacts, mouse orbits, wheel zooms, J opens the journal, Esc opens the menu.</color>";
             return text;
         }
 
@@ -2089,6 +2094,12 @@ namespace ImagineQuest.Gameplay
         {
             journalVisible = false;
             journalPanel.SetActive(false);
+            if (returnToChartFromBriefing)
+            {
+                returnToChartFromBriefing = false;
+                OpenQuestPicker();
+                return;
+            }
             if (questPickerPanel != null)
                 questPickerPanel.SetActive(false);
             if (!pauseVisible && !lessonVisible && !briefingVisible && (completionPanel == null || !completionPanel.activeSelf))
@@ -2224,7 +2235,7 @@ namespace ImagineQuest.Gameplay
                 return;
             }
 
-            interactionText.text = "PRESS  E  •  " + prompt;
+            interactionText.text = "E / SPACE  •  " + prompt;
             interactionText.gameObject.SetActive(true);
         }
 
@@ -2578,7 +2589,6 @@ namespace ImagineQuest.Gameplay
         private bool inputEnabled;
         private Vector3? projectionAnchor;
         private Vector3 projectionDirection;
-        private IQuestArenaInteractable nearbyInteraction;
         private QuestArenaOutline focusedOutline;
         private Vector3 respawnPoint;
         private float arrivalProgress = 1f;
@@ -2625,6 +2635,7 @@ namespace ImagineQuest.Gameplay
             {
                 QuestArenaOutline.SetRevealed(false);
                 horizontalVelocity = Vector3.zero;
+                lastJumpPressedTime = -100f;
                 if (animator != null)
                     animator.SetFloat("Speed", 0f);
             }
@@ -2658,22 +2669,29 @@ namespace ImagineQuest.Gameplay
         private void Update()
         {
             var move = Vector2.zero;
-            var canReadInput = inputEnabled && Keyboard.current != null && Mouse.current != null;
+            var keyboard = Keyboard.current;
+            var mouse = Mouse.current;
+            var canReadInput = inputEnabled && keyboard != null && !GameSettingsOverlay.BlocksInput;
             QuestArenaOutline.SetRevealed(canReadInput &&
-                (Keyboard.current.leftAltKey.isPressed || Keyboard.current.rightAltKey.isPressed));
+                (keyboard.leftAltKey.isPressed || keyboard.rightAltKey.isPressed));
             if (canReadInput)
             {
-                if (Keyboard.current.wKey.isPressed) move.y += 1f;
-                if (Keyboard.current.sKey.isPressed) move.y -= 1f;
-                if (Keyboard.current.dKey.isPressed) move.x += 1f;
-                if (Keyboard.current.aKey.isPressed) move.x -= 1f;
+                if (keyboard.wKey.isPressed || keyboard.upArrowKey.isPressed) move.y += 1f;
+                if (keyboard.sKey.isPressed || keyboard.downArrowKey.isPressed) move.y -= 1f;
+                if (keyboard.dKey.isPressed || keyboard.rightArrowKey.isPressed) move.x += 1f;
+                if (keyboard.aKey.isPressed || keyboard.leftArrowKey.isPressed) move.x -= 1f;
             }
+            var nearbyInteraction = canReadInput
+                ? QuestArenaInteractionRegistry.FindNearest(transform.position + Vector3.up * .68f, 1.65f, transform)
+                : null;
+            var spacePressed = canReadInput && keyboard.spaceKey.wasPressedThisFrame;
+            var interacting = nearbyInteraction != null && (keyboard.eKey.wasPressedThisFrame || spacePressed);
 
             var cameraForward = Vector3.ProjectOnPlane(playerCamera.forward, Vector3.up).normalized;
             var cameraRight = Vector3.ProjectOnPlane(playerCamera.right, Vector3.up).normalized;
             var direction = (cameraForward * move.y + cameraRight * move.x).normalized;
             var hasMovementInput = direction.sqrMagnitude > 0.01f;
-            var sprinting = canReadInput && hasMovementInput && (Keyboard.current.leftShiftKey.isPressed || Keyboard.current.rightShiftKey.isPressed);
+            var sprinting = canReadInput && hasMovementInput && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
             var targetSpeed = movementSpeed * (sprinting ? SprintMultiplier : 1f);
             var desiredVelocity = direction * targetSpeed;
             var velocityChangeRate = characterController.isGrounded ? (hasMovementInput ? 5.2f : 7.5f)
@@ -2685,7 +2703,9 @@ namespace ImagineQuest.Gameplay
                 lastGroundedTime = Time.time;
                 verticalVelocity = -2f;
             }
-            if (canReadInput && Keyboard.current.spaceKey.wasPressedThisFrame)
+            if (interacting)
+                lastJumpPressedTime = -100f;
+            else if (spacePressed)
                 lastJumpPressedTime = Time.time;
             if (canReadInput && Time.time - lastJumpPressedTime <= 0.12f && Time.time - lastGroundedTime <= 0.1f)
             {
@@ -2693,7 +2713,7 @@ namespace ImagineQuest.Gameplay
                 lastJumpPressedTime = -100f;
                 lastGroundedTime = -100f;
             }
-            if (canReadInput && Keyboard.current.spaceKey.wasReleasedThisFrame && verticalVelocity > 0f)
+            if (canReadInput && keyboard.spaceKey.wasReleasedThisFrame && verticalVelocity > 0f)
                 verticalVelocity *= 0.5f;
             verticalVelocity = Mathf.Max(-18f, verticalVelocity - (verticalVelocity > 0f ? 18f : 28f) * Time.deltaTime);
 
@@ -2727,18 +2747,17 @@ namespace ImagineQuest.Gameplay
                 return;
             }
 
-            var look = Cursor.lockState == CursorLockMode.Locked
-                ? Mouse.current.delta.ReadValue() * (GameplaySettings.MouseSensitivity * sensitivity / GameplaySettings.DefaultSensitivity)
+            var look = mouse != null && Cursor.lockState == CursorLockMode.Locked
+                ? mouse.delta.ReadValue() * (GameplaySettings.MouseSensitivity * sensitivity / GameplaySettings.DefaultSensitivity)
                 : Vector2.zero;
             if (GameplaySettings.InvertY) look.y = -look.y;
             if (Camera.main != null) Camera.main.fieldOfView = GameplaySettings.ThirdPersonFov;
             yaw += look.x;
             pitch = Mathf.Clamp(pitch - look.y, -35f, 68f);
-            var scroll = Mouse.current.scroll.ReadValue().y;
+            var scroll = mouse == null ? 0f : mouse.scroll.ReadValue().y;
             if (Mathf.Abs(scroll) > 0.01f)
                 targetCameraDistance = Mathf.Clamp(targetCameraDistance - Mathf.Sign(scroll) * 0.3f, 0.85f, 2.0f);
 
-            nearbyInteraction = QuestArenaInteractionRegistry.FindNearest(transform.position + Vector3.up * .68f, 1.65f, transform);
             var nextOutline = (nearbyInteraction as Component)?.GetComponent<QuestArenaOutline>();
             if (nextOutline != focusedOutline)
             {
@@ -2747,7 +2766,7 @@ namespace ImagineQuest.Gameplay
                 if (focusedOutline != null) focusedOutline.SetFocused(true);
             }
             quest.UpdateInteractionPrompt(nearbyInteraction == null ? null : nearbyInteraction.InteractionPrompt);
-            if (Keyboard.current.eKey.wasPressedThisFrame && nearbyInteraction != null)
+            if (interacting)
                 nearbyInteraction.Interact();
 
             UpdateAnimation(lateralSpeed);

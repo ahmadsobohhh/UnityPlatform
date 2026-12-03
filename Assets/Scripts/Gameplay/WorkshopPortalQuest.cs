@@ -497,7 +497,7 @@ namespace ImagineQuest.Gameplay
         private IEnumerator PortalQuestCelebrate()
         {
             ProceduralSfx.Play(effectsAudio, Sfx.Fanfare);
-            ShowHudBanner("QUEST COMPLETE!\n<size=55%>" + cryptXpEarned + " XP   •   " + cryptGoldEarned + " gold</size>", Gold, 3.6f);
+            ShowHudBanner("QUEST COMPLETE!", Gold, 3.6f);
             var centre = cryptRelic.position;
             for (int i = 0; i < 8; i++)
             {
@@ -543,8 +543,7 @@ namespace ImagineQuest.Gameplay
                 portalQuestCooldownUntil = Time.time + 3f;
                 return;
             }
-            // Rewards are saved before leaving, exactly as the result card's old return did.
-            if (cryptRelicClaimed && !SaveRaidRewards())
+            if (!PrepareRaidReturn())
             {
                 CryptFeedback(raidStudentStatus.Connection, 3f);
                 portalQuestCooldownUntil = Time.time + 3f;
@@ -554,7 +553,6 @@ namespace ImagineQuest.Gameplay
             portalQuestHomeward = true;
             portalQuestHome.PlayEnterSound();
             if (prompt != null) prompt.text = "";
-            QuestPortalHandoff.MarkReturning(PortalQuestTitle, cryptRelicClaimed, cryptXpEarned, cryptGoldEarned);
             PortalTransition.Play(QuestPortal.Gold, () =>
             {
                 SceneTransition.LoadScene("QuestArena", .32f);
